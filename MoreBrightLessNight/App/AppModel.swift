@@ -311,6 +311,7 @@ final class AppModel: ObservableObject {
     /// Full brightness on: last used boost level and macOS brightness 100 % on every display.
     /// Off: standard brightness again (macOS brightness is left where it is).
     func toggleFullBrightness() {
+        scheduleControlsLevel = false // manual change, like picking a mode in the popover
         if boostLevel != .off {
             setBoostLevel(.off)
             return
@@ -408,6 +409,8 @@ final class AppModel: ObservableObject {
     /// The next time the schedule changes the level, for the popover.
     var nextScheduleSwitch: ScheduleSwitch? {
         guard scheduleEnabled else { return nil }
+        // Same start time for day and night: currentPeriod() is always .day, nothing switches.
+        if scheduleKind == .custom, dayStartMinutes == nightStartMinutes { return nil }
         let now = Date()
         var candidates: [(Date, DayPeriod)] = []
         for offset in 0...2 {

@@ -184,7 +184,14 @@ final class UpdateManager: ObservableObject {
             availableRelease = ReleaseInfo(tag: tag, version: latest)
             state = .available(latest.description)
         } catch {
-            state = userInitiated ? .failed(error.localizedDescription) : .idle
+            if userInitiated {
+                state = .failed(error.localizedDescription)
+            } else if let release = availableRelease {
+                // A failed background re-check must not hide an update that was already found.
+                state = .available(release.version.description)
+            } else {
+                state = .idle
+            }
         }
     }
 

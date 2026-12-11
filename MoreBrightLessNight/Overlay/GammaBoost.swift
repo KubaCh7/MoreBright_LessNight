@@ -27,6 +27,9 @@ final class GammaBoost {
     private var base: (r: [CGGammaValue], g: [CGGammaValue], b: [CGGammaValue])?
     private var currentFactor: Float = 1
     private var targetFactor: Float = 1
+    /// Last requested factor and headroom limit (encoded), so a re-captured table can be re-capped.
+    private var wantedFactor: Float = 1
+    private var headroomLimit: Float = 1
     private var rampFrom: Float = 1
     private var rampStart: CFTimeInterval = 0
     private var rampTimer: DispatchSourceTimer?
@@ -55,13 +58,21 @@ final class GammaBoost {
         let wanted = Float(pow(max(1, gain), 1 / Self.gamma))
         let headroomEncoded = headroom >= 1.05 ? Float(pow(headroom, 1 / Self.gamma)) : 1
         queue.async { [self] in
+            wantedFactor = wanted
+            headroomLimit = headroomEncoded
             // Take a fresh copy of the system table every time a boost starts, so changes the
             // system made in between (ColorSync, display reconfiguration) are respected.
             if wanted > 1.0001, currentFactor <= 1.0001 { captureBase() }
-            guard let base else { return }
-            let topOfTable = max(base.r.last ?? 1, base.g.last ?? 1, base.b.last ?? 1, 0.01)
-            let factor = max(1, min(wanted, headroomEncoded / topOfTable))
+            // No base means the table was never touched (or is already restored): nothing to write.
+            guard base != nil else { return }
+            let factor = cappedFactor()
             targetFactor = factor
+            // Already there: don't rewrite the table. Rewriting at 1× with an old base would
+            // overwrite whatever the system put in the table since (zero interference).
+            if rampTimer == nil, abs(factor - currentFactor) <= 0.0001 {
+                settle()
+                return
+            }
             if animated, abs(factor - currentFactor) > 0.001 {
                 rampFrom = currentFactor
                 rampStart = CACurrentMediaTime()
@@ -81,7 +92,16 @@ final class GammaBoost {
             stopIntegrity()
             if currentFactor != 1 { apply(1) }
             targetFactor = 1
+            wantedFactor = 1
+            if currentFactor == 1 { base = nil }
         }
+    }
+
+    /// Wanted factor, capped so the highest channel of the base table lands at the headroom.
+    private func cappedFactor() -> Float {
+        guard let base else { return 1 }
+        let topOfTable = max(base.r.last ?? 1, base.g.last ?? 1, base.b.last ?? 1, 0.01)
+        return max(1, min(wantedFactor, headroomLimit / topOfTable))
     }
 
     // MARK: queue
@@ -137,7 +157,8 @@ final class GammaBoost {
         let progress = Float(min(1, (CACurrentMediaTime() - rampStart) / Self.rampDuration))
         let remaining = 1 - progress
         let eased = 1 - remaining * remaining * remaining // ease-out cubic
-        apply(rampFrom + (targetFactor - rampFrom) * eased)
+        // Land exactly on the target so 1× really restores the system table.
+        apply(progress >= 1 ? targetFactor : rampFrom + (targetFactor - rampFrom) * eased)
         if progress >= 1 {
             stopRamp()
             settle()
@@ -149,6 +170,8 @@ final class GammaBoost {
             startIntegrity()
         } else {
             stopIntegrity()
+            // Back at the system table: forget it, so later calls never write a stale copy.
+            if currentFactor == 1 { base = nil }
         }
     }
 
@@ -187,6 +210,10 @@ final class GammaBoost {
         overlayLog.info("display \(self.display) transfer table replaced (last \(actual, format: .fixed(precision: 3)), expected \(expected, format: .fixed(precision: 3))), re-applying")
         let n = Int(count)
         self.base = (Array(r.prefix(n)), Array(g.prefix(n)), Array(b.prefix(n)))
-        apply(currentFactor)
+        // Re-cap against the new table: Night Shift / True Tone may have raised a channel,
+        // and reusing the old factor would push it past the headroom (white turns blue).
+        let factor = cappedFactor()
+        targetFactor = factor
+        apply(factor)
     }
 }

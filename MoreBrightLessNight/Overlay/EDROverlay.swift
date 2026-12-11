@@ -205,6 +205,13 @@ private final class RenderLoop {
         queue.async { [self] in
             target = newTarget
             onSettledAtOne = settledAtOne
+            // Already idle at 1×: don't present a frame into an ordered-out window
+            // (nextDrawable can block the queue for up to a second there).
+            if !ramping, newTarget <= 1.0001, currentValue <= 1.0001 {
+                currentValue = newTarget
+                settle()
+                return
+            }
             if animated, abs(newTarget - currentValue) > 0.001 {
                 rampFrom = currentValue
                 rampStart = CACurrentMediaTime()
