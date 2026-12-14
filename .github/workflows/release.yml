@@ -1,8 +1,11 @@
 name: Release
 
-# Push a tag like v0.2.0 (or run manually with a version) to publish a DMG.
+# Every push to main or claude/** builds and publishes a release (patch bump of the latest
+# v* tag). Pushing a v* tag or running manually with a version works too.
+# Add [skip release] to a commit message to skip.
 on:
   push:
+    branches: ['main', 'claude/**']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -13,11 +16,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-15
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select newest Xcode (Liquid Glass needs the macOS 26 SDK)
         run: |
           XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
@@ -28,7 +38,23 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ -n "$INPUT_VERSION" ]; then V="$INPUT_VERSION"; else V="${GITHUB_REF_NAME#v}"; fi
+          if [ -n "$INPUT_VERSION" ]; then
+            V="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            git fetch --tags --force -q
+            HEAD_TAG=$(git tag --points-at HEAD --list 'v*' | sort -V | tail -1)
+            if [ -n "$HEAD_TAG" ]; then
+              V="${HEAD_TAG#v}"
+            else
+              LAST=$(git tag --list 'v*' | sort -V | tail -1)
+              if [ -z "$LAST" ]; then V="0.1.0"; else
+                IFS=. read -r MA MI PA <<< "${LAST#v}"
+                V="$MA.$MI.$((${PA:-0} + 1))"
+              fi
+            fi
+          fi
           if ! echo "$V" | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$'; then echo "Bad version: $V"; exit 1; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
           echo "DMG=MoreBrightLessNight.dmg" >> "$GITHUB_ENV"
