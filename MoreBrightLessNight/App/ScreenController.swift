@@ -99,6 +99,9 @@ final class ScreenController: ObservableObject, Identifiable {
     /// clipped) and the screen tops out at about this many nits.
     @Published private(set) var limitedToNits: Double?
     @Published private(set) var profile: NitsProfile
+    /// Per-display color curves (brightness / contrast / gamma, per channel). Saved by the
+    /// panel's persistent key, so they come back when the display is replugged.
+    @Published private(set) var colorAdjustments: ColorAdjustments
 
     /// Used by the color test to force a gain temporarily.
     var overrideGain: Double? {
@@ -148,6 +151,7 @@ final class ScreenController: ObservableObject, Identifiable {
             profile = .xdrDefault
         }
         overlayFraction = UserDefaults.standard.object(forKey: "overlayFraction.\(key)") as? Double ?? 1
+        colorAdjustments = ColorAdjustments.load(key: key)
         lastObservedBrightness = systemBrightness
 
         // 0.2.0 paused auto-brightness while boosting. If that state was left behind, undo it.
@@ -160,6 +164,8 @@ final class ScreenController: ObservableObject, Identifiable {
         observation = BrightnessObservation(display: displayID) { [weak self] value in
             self?.handleBrightnessChange(value)
         }
+
+        if !colorAdjustments.isIdentity { gamma.setAdjustments(colorAdjustments) }
     }
 
     deinit { tearDown() }
@@ -265,6 +271,13 @@ final class ScreenController: ObservableObject, Identifiable {
             defaults.set(data, forKey: "profile.\(key)")
         }
         applyOverlay(animated: true)
+    }
+
+    func setColorAdjustments(_ new: ColorAdjustments) {
+        guard new != colorAdjustments else { return }
+        colorAdjustments = new
+        new.save(key: key, defaults: defaults)
+        gamma.setAdjustments(new)
     }
 
     func setOverlayCaptureVisible(_ visible: Bool) {

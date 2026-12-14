@@ -23,8 +23,18 @@ final class GammaBoost {
     private let display: CGDirectDisplayID
     private let queue = DispatchQueue(label: "MoreBrightLessNight.gamma", qos: .userInteractive)
 
+    typealias Tables = (r: [CGGammaValue], g: [CGGammaValue], b: [CGGammaValue])
+
     // queue-confined
-    private var base: (r: [CGGammaValue], g: [CGGammaValue], b: [CGGammaValue])?
+    /// The system's table, captured before we first touched it.
+    private var base: Tables?
+    /// `base` with the user's color adjustments applied; the boost factor multiplies this.
+    private var adjusted: Tables?
+    private var adjustments = ColorAdjustments()
+    private var wanted: Float = 1
+    private var headroomEncoded: Float = 1
+    /// True while the display carries a table written by us (boost and/or adjustments).
+    private var owning = false
     private var currentFactor: Float = 1
     private var targetFactor: Float = 1
     private var rampFrom: Float = 1
@@ -41,7 +51,7 @@ final class GammaBoost {
         let base = base
         rampTimer?.cancel()
         integrityTimer?.cancel()
-        if let base, currentFactor != 1 { Self.write(display, base, factor: 1) }
+        if let base, owning { Self.write(display, base, factor: 1) }
     }
 
     /// Main thread. `gain` is the linear gain wanted on screen, `headroom` the EDR headroom
@@ -52,25 +62,21 @@ final class GammaBoost {
     /// warm channels first and white turns blue. The factor is capped so the highest
     /// channel lands exactly at the headroom, keeping every channel ratio intact.
     func setGain(_ gain: Double, headroom: Double, animated: Bool) {
-        let wanted = Float(pow(max(1, gain), 1 / Self.gamma))
-        let headroomEncoded = headroom >= 1.05 ? Float(pow(headroom, 1 / Self.gamma)) : 1
+        let wantedFactor = Float(pow(max(1, gain), 1 / Self.gamma))
+        let headroomFactor = headroom >= 1.05 ? Float(pow(headroom, 1 / Self.gamma)) : 1
         queue.async { [self] in
-            // Take a fresh copy of the system table every time a boost starts, so changes the
-            // system made in between (ColorSync, display reconfiguration) are respected.
-            if wanted > 1.0001, currentFactor <= 1.0001 { captureBase() }
-            guard let base else { return }
-            let topOfTable = max(base.r.last ?? 1, base.g.last ?? 1, base.b.last ?? 1, 0.01)
-            let factor = max(1, min(wanted, headroomEncoded / topOfTable))
-            targetFactor = factor
-            if animated, abs(factor - currentFactor) > 0.001 {
-                rampFrom = currentFactor
-                rampStart = CACurrentMediaTime()
-                startRamp()
-            } else {
-                stopRamp()
-                apply(factor)
-                settle()
-            }
+            wanted = wantedFactor
+            headroomEncoded = headroomFactor
+            refresh(animated: animated)
+        }
+    }
+
+    /// Main thread. Color curves chosen by the user; applied under the boost, also at 1×.
+    func setAdjustments(_ new: ColorAdjustments) {
+        queue.async { [self] in
+            guard new != adjustments else { return }
+            adjustments = new
+            refresh(animated: true)
         }
     }
 
@@ -79,12 +85,67 @@ final class GammaBoost {
         queue.sync {
             stopRamp()
             stopIntegrity()
-            if currentFactor != 1 { apply(1) }
+            releaseTable()
             targetFactor = 1
         }
     }
 
     // MARK: queue
+
+    private func refresh(animated: Bool) {
+        guard wanted > 1.0001 || !adjustments.isIdentity else {
+            stopRamp()
+            stopIntegrity()
+            releaseTable()
+            targetFactor = 1
+            return
+        }
+        // Take a fresh copy of the system table whenever we start owning it, so changes the
+        // system made in between (ColorSync, display reconfiguration) are respected.
+        if !owning {
+            captureBase()
+            guard base != nil else { return }
+            owning = true
+        }
+        rebuildAdjusted()
+        guard let adjusted else { return }
+        let topOfTable = max(adjusted.r.last ?? 1, adjusted.g.last ?? 1, adjusted.b.last ?? 1, 0.01)
+        let factor = max(1, min(wanted, headroomEncoded / topOfTable))
+        targetFactor = factor
+        if animated, abs(factor - currentFactor) > 0.001 {
+            rampFrom = currentFactor
+            rampStart = CACurrentMediaTime()
+            startRamp()
+        } else {
+            if abs(factor - currentFactor) > 0.001 { stopRamp() }
+            apply(factor)
+            settle()
+        }
+    }
+
+    /// Puts the captured system table back and stops owning the display.
+    private func releaseTable() {
+        if owning, let base {
+            Self.write(display, base, factor: 1)
+        }
+        owning = false
+        currentFactor = 1
+        base = nil
+        adjusted = nil
+    }
+
+    private func rebuildAdjusted() {
+        guard let base else { return }
+        let a = adjustments
+        let n = base.r.count
+        var out: Tables = (base.r, base.g, base.b)
+        for i in 0..<n {
+            out.r[i] = a.evaluate(base.r[i], channel: 0)
+            out.g[i] = a.evaluate(base.g[i], channel: 1)
+            out.b[i] = a.evaluate(base.b[i], channel: 2)
+        }
+        adjusted = out
+    }
 
     private func captureBase() {
         var r = [CGGammaValue](repeating: 0, count: Int(Self.tableSize))
@@ -101,8 +162,8 @@ final class GammaBoost {
     }
 
     private func apply(_ factor: Float) {
-        guard let base else { return }
-        if Self.write(display, base, factor: factor) {
+        guard let adjusted else { return }
+        if Self.write(display, adjusted, factor: factor) {
             currentFactor = factor
         } else {
             overlayLog.error("display \(self.display) CGSetDisplayTransferByTable failed")
@@ -110,12 +171,10 @@ final class GammaBoost {
     }
 
     @discardableResult
-    private static func write(_ display: CGDirectDisplayID,
-                              _ base: (r: [CGGammaValue], g: [CGGammaValue], b: [CGGammaValue]),
-                              factor: Float) -> Bool {
-        var r = base.r.map { $0 * factor }
-        var g = base.g.map { $0 * factor }
-        var b = base.b.map { $0 * factor }
+    private static func write(_ display: CGDirectDisplayID, _ tables: Tables, factor: Float) -> Bool {
+        var r = tables.r.map { $0 * factor }
+        var g = tables.g.map { $0 * factor }
+        var b = tables.b.map { $0 * factor }
         return CGSetDisplayTransferByTable(display, UInt32(r.count), &r, &g, &b) == .success
     }
 
@@ -145,7 +204,7 @@ final class GammaBoost {
     }
 
     private func settle() {
-        if targetFactor > 1.0001 {
+        if owning {
             startIntegrity()
         } else {
             stopIntegrity()
@@ -169,8 +228,8 @@ final class GammaBoost {
     }
 
     private func checkIntegrity() {
-        guard rampTimer == nil, let base,
-              let lastR = base.r.last, let lastG = base.g.last, let lastB = base.b.last else { return }
+        guard rampTimer == nil, owning, let adjusted,
+              let lastR = adjusted.r.last, let lastG = adjusted.g.last, let lastB = adjusted.b.last else { return }
         var r = [CGGammaValue](repeating: 0, count: Int(Self.tableSize))
         var g = r
         var b = r
@@ -187,6 +246,7 @@ final class GammaBoost {
         overlayLog.info("display \(self.display) transfer table replaced (last \(actual, format: .fixed(precision: 3)), expected \(expected, format: .fixed(precision: 3))), re-applying")
         let n = Int(count)
         self.base = (Array(r.prefix(n)), Array(g.prefix(n)), Array(b.prefix(n)))
+        rebuildAdjusted()
         apply(currentFactor)
     }
 }

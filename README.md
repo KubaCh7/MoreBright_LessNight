@@ -40,6 +40,14 @@ Wybór w popoverze: **Standard / 1000 nit / 1600 nit**. Zasada: **100% jasności
 - Klawisze jasności, auto-jasność i Centrum sterowania działają natywnie. Aplikacja niczego nie zapisuje z powrotem i nie przechwytuje klawiszy.
 - Tryb 1600 przy pierwszym włączeniu wymaga potwierdzenia. Gdy macOS daje mniej zapasu EDR, niż tryb chce (np. przy nagrzanym panelu), wzmocnienie jest **ograniczane** do tego zapasu (bez przycinania), a popover pokazuje „Panel daje teraz do X nit”. Ostrzeżenie „Highlights clipped” pojawia się tylko przy faktycznym przycinaniu.
 
+### Kolory per ekran
+
+Ustawienia → **Kolor**: jasność, kontrast i gamma dla wszystkich kanałów albo osobno dla R, G i B, jak w panelu sterowania NVIDIA. Ustawienia są zapisywane per fizyczny ekran (producent, model, numer seryjny), więc wracają po odłączeniu i podłączeniu monitora oraz po restarcie aplikacji.
+
+- Krzywe trafiają do tabeli transferu ekranu razem z podbiciem jasności. Wspólna tabela, więc jedno nie nadpisuje drugiego.
+- Działa też na ekranach bez EDR.
+- **Brak** „Digital vibrance” i „Hue”: macierzy kolorów nie da się ustawić przez publiczne API macOS (tabela transferu to tylko krzywe 1D na kanał).
+
 ### Harmonogram i reguły aplikacji
 
 - **Harmonogram** (Ustawienia → Ogólne): przełączanie trybu o wschodzie i zachodzie słońca (np. 1600 po wschodzie, Standard po zachodzie) albo o własnych godzinach.

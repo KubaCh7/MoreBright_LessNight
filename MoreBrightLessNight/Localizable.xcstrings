@@ -1626,6 +1626,146 @@
           }
         }
       }
+    },
+    "Color": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kolor"
+          }
+        }
+      }
+    },
+    "Display": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekran"
+          }
+        }
+      }
+    },
+    "Customized": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmieniony"
+          }
+        }
+      }
+    },
+    "Adjust colors": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostosuj kolory"
+          }
+        }
+      }
+    },
+    "Color channel": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanał koloru"
+          }
+        }
+      }
+    },
+    "All channels": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wszystkie kanały"
+          }
+        }
+      }
+    },
+    "Brightness": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jasność"
+          }
+        }
+      }
+    },
+    "Contrast": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrast"
+          }
+        }
+      }
+    },
+    "Gamma": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gamma"
+          }
+        }
+      }
+    },
+    "Reset this channel": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resetuj kanał"
+          }
+        }
+      }
+    },
+    "Reset all": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resetuj wszystko"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podgląd"
+          }
+        }
+      }
+    },
+    "Reset": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resetuj"
+          }
+        }
+      }
+    },
+    "Changes apply instantly and are remembered for this display, even after you unplug and reconnect it. The preview is drawn through your adjustments, like everything else on the screen.": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmiany działają od razu i są zapamiętane dla tego ekranu, także po odłączeniu i ponownym podłączeniu. Podgląd jest rysowany przez Twoje ustawienia, tak jak wszystko inne na ekranie."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

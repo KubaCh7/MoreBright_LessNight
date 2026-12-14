@@ -7,12 +7,14 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             DisplaysSettingsView()
                 .tabItem { Label("Displays", systemImage: "display") }
+            ColorSettingsView()
+                .tabItem { Label("Color", systemImage: "paintpalette") }
             AppRulesSettingsView()
                 .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
             AdvancedSettingsView()
                 .tabItem { Label("Advanced", systemImage: "gearshape.2") }
         }
-        .frame(width: 520, height: 520)
+        .frame(width: 560, height: 600)
     }
 }
 
