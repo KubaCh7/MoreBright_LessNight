@@ -17,6 +17,10 @@ jobs:
           xcodebuild -version
       - name: Xcode version
         run: xcodebuild -version
+      - name: Color tests
+        run: |
+          swiftc -O -o colortests MoreBrightLessNight/Color/*.swift Tests/ColorTests/main.swift
+          ./colortests
       - name: Build (Release, arm64)
         run: |
           set -o pipefail

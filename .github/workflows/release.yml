@@ -59,6 +59,11 @@ jobs:
           echo "VERSION=$V" >> "$GITHUB_ENV"
           echo "DMG=MoreBrightLessNight.dmg" >> "$GITHUB_ENV"
 
+      - name: Color tests
+        run: |
+          swiftc -O -o colortests MoreBrightLessNight/Color/*.swift Tests/ColorTests/main.swift
+          ./colortests
+
       - name: Build
         run: |
           set -o pipefail

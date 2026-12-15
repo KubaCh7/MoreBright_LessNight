@@ -200,7 +200,7 @@ final class VibranceProfile {
 
 // MARK: - Minimal ICC v2 matrix/TRC reader and writer
 
-private enum ICC {
+enum ICC {
     struct Base {
         var white: [Double]
         var colorants: [[Double]] // R, G, B (XYZ, D50)
