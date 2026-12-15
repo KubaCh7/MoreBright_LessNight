@@ -141,7 +141,7 @@ private struct UpdateSettingsSection: View {
                 Text("Checking for updates…")
             }
         case .upToDate:
-            Text("MoreBrightLessNight is up to date.").foregroundStyle(.secondary)
+            Text("MoreBright_ClearNight is up to date.").foregroundStyle(.secondary)
         case .available(let version):
             Text("Version \(version) is available")
         case .downloading(let fraction):

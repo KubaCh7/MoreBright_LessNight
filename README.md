@@ -6,7 +6,7 @@
   <sub>macOS 14+ · Apple Silicon · <a href="https://github.com/KubaCh7/MoreBright_LessNight/releases/latest">informacje o wersji</a></sub>
 </p>
 
-# MoreBrightLessNight
+# MoreBright_ClearNight
 
 Aplikacja menu bar na macOS 14+ (Apple Silicon), która podnosi jasność SDR ponad systemowe maksimum (ok. 500 nitów) do jasności utrzymywalnej panelu XDR (ok. 1000 nitów), opcjonalnie do szczytowej (1600 nitów).
 
@@ -88,7 +88,7 @@ Najnowszy DMG: [Releases](https://github.com/KubaCh7/MoreBright_LessNight/releas
 Aplikacja nie ma podpisu Apple Developer ID ani notaryzacji, więc przy pierwszym uruchomieniu macOS ją zablokuje. Otwórz **Ustawienia systemowe → Prywatność i ochrona → Otwórz mimo to** albo wpisz:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/MoreBrightLessNight.app
+xattr -dr com.apple.quarantine /Applications/MoreBright_ClearNight.app
 ```
 
 ## Aktualizacje
@@ -132,11 +132,11 @@ open MoreBrightLessNight.xcodeproj
 albo z terminala:
 
 ```bash
-xcodebuild -project MoreBrightLessNight.xcodeproj -scheme MoreBrightLessNight -configuration Release -derivedDataPath build build
+xcodebuild -project MoreBrightLessNight.xcodeproj -scheme MoreBright_ClearNight -configuration Release -derivedDataPath build build
 ```
 
 ```bash
-open build/Build/Products/Release/MoreBrightLessNight.app
+open build/Build/Products/Release/MoreBright_ClearNight.app
 ```
 
 Podpis jest ad-hoc (`CODE_SIGN_IDENTITY = -`). Do dystrybucji ustaw własny Team w Signing & Capabilities. Aplikacja nie jest sandboxowana, bo korzysta z prywatnego `DisplayServices.framework` (ładowanego przez `dlopen`, bez linkowania).

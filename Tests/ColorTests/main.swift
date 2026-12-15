@@ -123,7 +123,7 @@ if let data = CGDisplayCopyColorSpace(main).copyICCData() as Data? {
 print("\n== install on main display \(main)")
 func currentHasMarker() -> Bool {
     guard let data = CGDisplayCopyColorSpace(main).copyICCData() as Data? else { return false }
-    return data.range(of: Data("MoreBrightLessNight".utf8)) != nil
+    return VibranceProfile.isOurProfile(data)
 }
 func waitFor(_ condition: () -> Bool, seconds: Double) -> Bool {
     let end = Date().addingTimeInterval(seconds)

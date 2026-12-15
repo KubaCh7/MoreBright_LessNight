@@ -184,7 +184,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MoreBrightLessNight;
+				INFOPLIST_KEY_CFBundleDisplayName = MoreBright_ClearNight;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSLocationUsageDescription = "Używane tylko do obliczenia wschodu i zachodu słońca dla harmonogramu jasności. Used only to calculate sunrise and sunset for the brightness schedule.";
@@ -197,7 +197,7 @@
 				);
 				MARKETING_VERSION = 0.4.2;
 				PRODUCT_BUNDLE_IDENTIFIER = app.morebrightlessnight;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = MoreBright_ClearNight;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -214,7 +214,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MoreBrightLessNight;
+				INFOPLIST_KEY_CFBundleDisplayName = MoreBright_ClearNight;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSLocationUsageDescription = "Używane tylko do obliczenia wschodu i zachodu słońca dla harmonogramu jasności. Used only to calculate sunrise and sunset for the brightness schedule.";
@@ -227,7 +227,7 @@
 				);
 				MARKETING_VERSION = 0.4.2;
 				PRODUCT_BUNDLE_IDENTIFIER = app.morebrightlessnight;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = MoreBright_ClearNight;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};

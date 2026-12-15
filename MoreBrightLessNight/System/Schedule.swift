@@ -83,7 +83,7 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
         case .authorizedAlways, .authorized:
             manager.requestLocation()
         default:
-            lastError = String(localized: "Location access is off. Allow MoreBrightLessNight in System Settings → Privacy & Security → Location Services, or use custom times.")
+            lastError = String(localized: "Location access is off. Allow MoreBright_ClearNight in System Settings → Privacy & Security → Location Services, or use custom times.")
             onChange?()
         }
     }
@@ -94,7 +94,7 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
             lastError = nil
             manager.requestLocation()
         case .denied, .restricted:
-            lastError = String(localized: "Location access is off. Allow MoreBrightLessNight in System Settings → Privacy & Security → Location Services, or use custom times.")
+            lastError = String(localized: "Location access is off. Allow MoreBright_ClearNight in System Settings → Privacy & Security → Location Services, or use custom times.")
         default:
             break
         }

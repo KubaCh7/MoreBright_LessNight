@@ -82,7 +82,7 @@ struct PopoverHeader: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "MoreBrightLessNight")
+                Text(verbatim: "MoreBright_ClearNight")
                     .font(.headline)
                 Group {
                     if let reason = model.pauseReason {

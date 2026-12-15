@@ -35,5 +35,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: MoreBrightLessNight.app
-          path: build/Build/Products/Release/MoreBrightLessNight.app
+          name: MoreBright_ClearNight.app
+          path: build/Build/Products/Release/MoreBright_ClearNight.app

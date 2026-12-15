@@ -12,7 +12,7 @@ struct MoreBrightLessNightApp: App {
             // Template image by default in the menu bar; fill follows the brightest display.
             // Filled while the boost is on; outline in Standard or while paused.
             Image(systemName: model.isBoostActive ? "sun.max.fill" : "sun.max", variableValue: model.iconLevel)
-                .accessibilityLabel(Text(verbatim: "MoreBrightLessNight"))
+                .accessibilityLabel(Text(verbatim: "MoreBright_ClearNight"))
         }
         .menuBarExtraStyle(.window)
 

@@ -164,10 +164,19 @@ final class VibranceProfile {
         }
         // Last resort: what the display uses right now, unless that is our own profile.
         if let data = CGDisplayCopyColorSpace(display).copyICCData() as Data?,
-           data.range(of: Data("MoreBrightLessNight".utf8)) == nil {
+           !Self.isOurProfile(data) {
             return data
         }
         return nil
+    }
+
+    /// Our profiles carry "MoreBrightLessNight" in the copyright tag (ASCII in v2, UTF-16 in v4).
+    static func isOurProfile(_ data: Data) -> Bool {
+        let marker = "MoreBrightLessNight"
+        if data.range(of: Data(marker.utf8)) != nil { return true }
+        var utf16 = Data()
+        for unit in marker.utf16 { utf16.append(UInt8(unit >> 8)); utf16.append(UInt8(unit & 255)) }
+        return data.range(of: utf16) != nil
     }
 
     private static var directory: URL {
@@ -321,89 +330,133 @@ enum ICC {
         return assemble(base: base, colorants: colorants, extra: [])
     }
 
-    /// Saturation (linear light) + vibrance (muted colors move more than saturated ones),
-    /// baked into B2A (PCS → device) lookup tables. `vibrance` is -1...1.
+    /// Saturation (linear light) + vibrance (muted colors move more than saturated ones).
+    /// ICC v4 lutBtoA: PCS → matrix (M⁻¹) → inverse tone curves → CLUT in device space → device.
+    /// The CLUT works on device values, so grey sits exactly on the grid diagonal and a neutral
+    /// setting is an exact identity. `vibrance` is -1...1.
     static func buildLUT(from base: Base, saturation s: Double, vibrance: Double) -> Data {
         let n = 33
         let m = base.colorants
         let l = m.map { $0[1] }
-        guard let inv = invert(rows: [[m[0][0], m[1][0], m[2][0]],
-                                      [m[0][1], m[1][1], m[2][1]],
-                                      [m[0][2], m[1][2], m[2][2]]]) else {
-            return build(from: base, saturation: s)
-        }
+        let rows = [[m[0][0], m[1][0], m[2][0]],
+                    [m[0][1], m[1][1], m[2][1]],
+                    [m[0][2], m[1][2], m[2][2]]]
+        guard let inv = invert(rows: rows) else { return build(from: base, saturation: s) }
         let curves = base.curves.map(Curve.init)
         let power = 2.2
-        let xyzMax = 65535.0 / 32768.0
+        // v4 lut elements see PCS XYZ normalised so that 1.0 = 65535/32768.
+        let pcsScale = 65535.0 / 32768.0
 
+        // CLUT over device values.
         var clut = Data(capacity: n * n * n * 6)
         for ix in 0..<n { for iy in 0..<n { for iz in 0..<n {
-            let q = [Double(ix), Double(iy), Double(iz)].map { pow($0 / Double(n - 1), power) * xyzMax }
-            // device linear RGB for this PCS XYZ
-            var c = (0..<3).map { r in min(max(inv[r][0] * q[0] + inv[r][1] * q[1] + inv[r][2] * q[2], 0), 1) }
-            // saturation in linear light: s·c + (1-s)·luma
-            let luma = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
+            let d = [ix, iy, iz].map { Double($0) / Double(n - 1) }
+            var c = (0..<3).map { curves[$0].value(d[$0]) }
+            let yBefore = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
+            let luma = yBefore
             c = c.map { min(max(s * $0 + (1 - s) * luma, 0), 1) }
-            // vibrance in a perceptual-ish domain
-            var e = c.map { pow($0, 1 / power) }
-            let hi = e.max() ?? 0, lo = e.min() ?? 0
-            let sat = hi > 0.0001 ? (hi - lo) / hi : 0
-            let f = max(0, 1 + vibrance * 2.5 * (1 - sat))
-            let le = l[0] * e[0] + l[1] * e[1] + l[2] * e[2]
-            e = e.map { min(max(le + f * ($0 - le), 0), 1) }
+            if vibrance != 0 {
+                var e = c.map { pow($0, 1 / power) }
+                let hi = e.max() ?? 0, lo = e.min() ?? 0
+                let sat = hi > 0.0001 ? (hi - lo) / hi : 0
+                let f = max(0, 1 + vibrance * 2.5 * (1 - sat))
+                let le = l[0] * e[0] + l[1] * e[1] + l[2] * e[2]
+                e = e.map { min(max(le + f * ($0 - le), 0), 1) }
+                c = e.map { pow($0, power) }
+                // keep the brightness (linear luminance) where the gamut allows it
+                let yAfter = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
+                if yAfter > 1e-6 {
+                    let k = yBefore / yAfter
+                    c = c.map { min($0 * k, 1) }
+                }
+            }
             for ch in 0..<3 {
-                let out = curves[ch].inverse(pow(e[ch], power))
+                let out = curves[ch].inverse(c[ch])
                 clut.append(u16(UInt16((min(max(out, 0), 1) * 65535).rounded())))
             }
         } } }
 
-        // mft2: 3 in, 3 out, identity matrix, input tables encode PCS XYZ as q^(1/2.2).
-        let inEntries = 4096
-        var lut = Data("mft2".utf8)
-        lut.append(u32(0))
-        lut.append(contentsOf: [3, 3, UInt8(n), 0])
-        for i in 0..<9 { lut.append(u32(i % 4 == 0 ? 0x0001_0000 : 0)) }
-        lut.append(u16(UInt16(inEntries))); lut.append(u16(2))
-        for _ in 0..<3 {
-            for k in 0..<inEntries {
-                let p = Double(k) / Double(inEntries - 1)
-                lut.append(u16(UInt16((pow(p, 1 / power) * 65535).rounded())))
+        let identity = identityCurve()
+        let inverseCurves = curves.map { curve -> Data in
+            let count = 4096
+            var d = Data("curv".utf8)
+            d.append(u32(0)); d.append(u32(UInt32(count)))
+            for k in 0..<count {
+                d.append(u16(UInt16((min(max(curve.inverse(Double(k) / Double(count - 1)), 0), 1) * 65535).rounded())))
             }
+            return d
         }
-        lut.append(clut)
-        for _ in 0..<3 { lut.append(u16(0)); lut.append(u16(65535)) }
 
-        // A2B (device → PCS): the panel as it really is, so conversions from the display's
-        // space (screenshots, color pickers) stay correct.
-        var a2bClut = Data(capacity: n * n * n * 6)
-        for ix in 0..<n { for iy in 0..<n { for iz in 0..<n {
-            let d = [ix, iy, iz].map { Double($0) / Double(n - 1) }
-            let lin = (0..<3).map { curves[$0].value(d[$0]) }
-            for row in 0..<3 {
-                let v = m[0][row] * lin[0] + m[1][row] * lin[1] + m[2][row] * lin[2]
-                a2bClut.append(u16(UInt16(min(max(v * 32768, 0), 65535).rounded())))
-            }
-        } } }
-        var a2b = Data("mft2".utf8)
-        a2b.append(u32(0))
-        a2b.append(contentsOf: [3, 3, UInt8(n), 0])
-        for i in 0..<9 { a2b.append(u32(i % 4 == 0 ? 0x0001_0000 : 0)) }
-        a2b.append(u16(2)); a2b.append(u16(2))
-        for _ in 0..<3 { a2b.append(u16(0)); a2b.append(u16(65535)) }
-        a2b.append(a2bClut)
-        for _ in 0..<3 { a2b.append(u16(0)); a2b.append(u16(65535)) }
+        // PCS → device
+        let b2aMatrix = inv.map { row in row.map { $0 * pcsScale } }
+        let b2a = lutElement(type: "mBA ", b: [identity, identity, identity], matrix: b2aMatrix,
+                             m: inverseCurves, clut: (n, clut), a: [identity, identity, identity])
+        // device → PCS: the panel as it really is.
+        let a2bMatrix = rows.map { row in row.map { $0 / pcsScale } }
+        let a2b = lutElement(type: "mAB ", b: [identity, identity, identity], matrix: a2bMatrix,
+                             m: base.curves, clut: nil, a: nil)
 
-        // No matrix/TRC tags: with them present ColorSync ignores the tables (tested).
-        return assemble(base: base, colorants: nil,
+        return assemble(base: base, colorants: nil, version: 0x0430_0000,
                         extra: [("A2B0", a2b), ("A2B1", a2b), ("A2B2", a2b),
-                                ("B2A0", lut), ("B2A1", lut), ("B2A2", lut)])
+                                ("B2A0", b2a), ("B2A1", b2a), ("B2A2", b2a)])
     }
 
-    private static func assemble(base: Base, colorants: [[Double]]?, extra: [(String, Data)]) -> Data {
+    private static func identityCurve() -> Data {
+        var d = Data("curv".utf8)
+        d.append(u32(0)); d.append(u32(0))
+        return d
+    }
+
+    /// lutAtoBType / lutBtoAType. Element order in the file: B, matrix, M, CLUT, A.
+    private static func lutElement(type: String, b: [Data], matrix: [[Double]], m: [Data],
+                                   clut: (Int, Data)?, a: [Data]?) -> Data {
+        var body = Data()
+        let headerSize = 32
+        func pad() { while body.count % 4 != 0 { body.append(0) } }
+        func place(_ curves: [Data]) -> UInt32 {
+            let at = UInt32(headerSize + body.count)
+            for c in curves { body.append(c); pad() }
+            return at
+        }
+        let bOffset = place(b)
+        let matrixOffset = UInt32(headerSize + body.count)
+        for row in matrix { for v in row { body.append(u32(UInt32(bitPattern: Int32((v * 65536).rounded())))) } }
+        for _ in 0..<3 { body.append(u32(0)) }
+        let mOffset = place(m)
+        var clutOffset: UInt32 = 0
+        if let (grid, data) = clut {
+            clutOffset = UInt32(headerSize + body.count)
+            var dims = [UInt8](repeating: 0, count: 16)
+            dims[0] = UInt8(grid); dims[1] = UInt8(grid); dims[2] = UInt8(grid)
+            body.append(contentsOf: dims)
+            body.append(contentsOf: [2, 0, 0, 0])
+            body.append(data)
+            pad()
+        }
+        let aOffset = a.map(place) ?? 0
+
+        var d = Data(type.utf8)
+        d.append(u32(0))
+        d.append(contentsOf: [3, 3, 0, 0])
+        if type == "mAB " {
+            // offsets: B, matrix, M, CLUT, A
+            d.append(u32(bOffset)); d.append(u32(matrixOffset)); d.append(u32(mOffset))
+            d.append(u32(clutOffset)); d.append(u32(aOffset))
+        } else {
+            d.append(u32(bOffset)); d.append(u32(matrixOffset)); d.append(u32(mOffset))
+            d.append(u32(clutOffset)); d.append(u32(aOffset))
+        }
+        return d + body
+    }
+
+    private static func assemble(base: Base, colorants: [[Double]]?, version: UInt32 = 0x0240_0000,
+                                 extra: [(String, Data)]) -> Data {
+        let v4 = version >= 0x0400_0000
         var tags: [(String, Data)] = [
-            ("desc", desc("MoreBrightLessNight Vibrance")),
-            ("cprt", text("Generated by MoreBrightLessNight")),
-            ("wtpt", xyz(base.white)),
+            ("desc", v4 ? mluc("MoreBright_ClearNight Color") : desc("MoreBright_ClearNight Color")),
+            ("cprt", v4 ? mluc("Generated by MoreBrightLessNight (MoreBright_ClearNight)")
+                        : text("Generated by MoreBrightLessNight (MoreBright_ClearNight)")),
+            ("wtpt", xyz(v4 ? [0.9642, 1.0, 0.8249] : base.white)),
         ]
         if let colorants {
             tags += [
@@ -438,7 +491,7 @@ enum ICC {
         var header = Data(count: 128)
         func put(_ offset: Int, _ bytes: Data) { header.replaceSubrange(offset..<offset + bytes.count, with: bytes) }
         put(0, u32(UInt32(128 + table.count + body.count)))
-        put(8, u32(0x0240_0000))
+        put(8, u32(version))
         put(12, Data("mntr".utf8)); put(16, Data("RGB ".utf8)); put(20, Data("XYZ ".utf8))
         put(36, Data("acsp".utf8)); put(40, Data("APPL".utf8))
         put(68, u32(0x0000_F6D6)); put(72, u32(0x0001_0000)); put(76, u32(0x0000_D32D)) // D50
@@ -542,6 +595,16 @@ enum ICC {
         var d = Data("text".utf8)
         d.append(u32(0))
         d.append(Data(s.utf8)); d.append(0)
+        return d
+    }
+
+    private static func mluc(_ s: String) -> Data {
+        let utf16 = Array(s.utf16)
+        var d = Data("mluc".utf8)
+        d.append(u32(0)); d.append(u32(1)); d.append(u32(12))
+        d.append(Data("enUS".utf8))
+        d.append(u32(UInt32(utf16.count * 2))); d.append(u32(28))
+        for unit in utf16 { d.append(u16(unit)) }
         return d
     }
 

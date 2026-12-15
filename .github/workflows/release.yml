@@ -80,14 +80,14 @@ jobs:
 
       - name: Create DMG
         run: |
-          APP=build/Build/Products/Release/MoreBrightLessNight.app
+          APP=build/Build/Products/Release/MoreBright_ClearNight.app
           codesign --verify --deep --strict "$APP"
           /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist"
           STAGE="$(mktemp -d)"
-          ditto "$APP" "$STAGE/MoreBrightLessNight.app"
+          ditto "$APP" "$STAGE/MoreBright_ClearNight.app"
           ln -s /Applications "$STAGE/Applications"
           for i in 1 2 3 4; do
-            hdiutil create -volname "MoreBrightLessNight" -srcfolder "$STAGE" -ov -format UDZO "$DMG" && break
+            hdiutil create -volname "MoreBright_ClearNight" -srcfolder "$STAGE" -ov -format UDZO "$DMG" && break
             sleep 5
           done
           test -f "$DMG"
@@ -99,12 +99,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          **Instalacja:** otwórz DMG i przeciągnij MoreBrightLessNight do folderu Aplikacje.
+          **Instalacja:** otwórz DMG i przeciągnij MoreBright_ClearNight do folderu Aplikacje.
 
           Aplikacja jest podpisana ad-hoc (bez Apple Developer ID), więc przy pierwszym uruchomieniu macOS ją zablokuje. Otwórz Ustawienia systemowe → Prywatność i ochrona → „Otwórz mimo to”, albo w Terminalu:
-          `xattr -dr com.apple.quarantine /Applications/MoreBrightLessNight.app`
+          `xattr -dr com.apple.quarantine /Applications/MoreBright_ClearNight.app`
 
-          Kolejne wersje instalują się z poziomu aplikacji (Ustawienia → Ogólne → Aktualizacje).
+          Kolejne wersje instalują się z poziomu aplikacji (Ustawienia → Ogólne → Aktualizacje). Starsze instalacje zachowują nazwę pliku MoreBrightLessNight.app po aktualizacji z poziomu aplikacji; żeby zmienić nazwę pliku, zainstaluj raz z DMG.
           NOTES
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Re-run for an existing version: replace all assets so only the current DMG remains.
@@ -116,7 +116,7 @@ jobs:
             gh release create "v$VERSION" "$DMG" "$DMG.sha256" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "MoreBrightLessNight $VERSION" \
+              --title "MoreBright_ClearNight $VERSION" \
               --notes-file notes.md \
               --generate-notes
           fi

@@ -589,12 +589,12 @@
         }
       }
     },
-    "Location access is off. Allow MoreBrightLessNight in System Settings → Privacy & Security → Location Services, or use custom times.": {
+    "Location access is off. Allow MoreBright_ClearNight in System Settings → Privacy & Security → Location Services, or use custom times.": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dostęp do lokalizacji jest wyłączony. Zezwól MoreBrightLessNight w Ustawienia systemowe → Prywatność i ochrona → Usługi lokalizacji albo użyj własnych godzin."
+            "value": "Dostęp do lokalizacji jest wyłączony. Zezwól MoreBright_ClearNight w Ustawienia systemowe → Prywatność i ochrona → Usługi lokalizacji albo użyj własnych godzin."
           }
         }
       }
@@ -695,32 +695,32 @@
         }
       }
     },
-    "MoreBrightLessNight can't replace itself in its current folder. Move it to the Applications folder.": {
+    "MoreBright_ClearNight can't replace itself in its current folder. Move it to the Applications folder.": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "MoreBrightLessNight nie może się podmienić w obecnym folderze. Przenieś ją do folderu Aplikacje."
+            "value": "MoreBright_ClearNight nie może się podmienić w obecnym folderze. Przenieś ją do folderu Aplikacje."
           }
         }
       }
     },
-    "MoreBrightLessNight is up to date.": {
+    "MoreBright_ClearNight is up to date.": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "MoreBrightLessNight jest aktualna."
+            "value": "MoreBright_ClearNight jest aktualna."
           }
         }
       }
     },
-    "Move MoreBrightLessNight to the Applications folder to install updates.": {
+    "Move MoreBright_ClearNight to the Applications folder to install updates.": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przenieś MoreBrightLessNight do folderu Aplikacje, żeby instalować aktualizacje."
+            "value": "Przenieś MoreBright_ClearNight do folderu Aplikacje, żeby instalować aktualizacje."
           }
         }
       }
@@ -1355,12 +1355,12 @@
         }
       }
     },
-    "The downloaded app is not MoreBrightLessNight.": {
+    "The downloaded app is not MoreBright_ClearNight.": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pobrana aplikacja to nie MoreBrightLessNight."
+            "value": "Pobrana aplikacja to nie MoreBright_ClearNight."
           }
         }
       }

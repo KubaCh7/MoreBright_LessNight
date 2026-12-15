@@ -65,10 +65,10 @@ enum UpdateError: LocalizedError {
         case .missingChecksum: return String(localized: "The release has no checksum file, so the update can't be verified.")
         case .checksumMismatch: return String(localized: "The download is damaged (checksum mismatch).")
         case .noAppInImage: return String(localized: "The disk image doesn't contain the app.")
-        case .wrongApp: return String(localized: "The downloaded app is not MoreBrightLessNight.")
+        case .wrongApp: return String(localized: "The downloaded app is not MoreBright_ClearNight.")
         case .invalidSignature: return String(localized: "The downloaded app's code signature is invalid.")
-        case .translocated: return String(localized: "Move MoreBrightLessNight to the Applications folder to install updates.")
-        case .notWritable: return String(localized: "MoreBrightLessNight can't replace itself in its current folder. Move it to the Applications folder.")
+        case .translocated: return String(localized: "Move MoreBright_ClearNight to the Applications folder to install updates.")
+        case .notWritable: return String(localized: "MoreBright_ClearNight can't replace itself in its current folder. Move it to the Applications folder.")
         case .command(let output): return output
         }
     }
