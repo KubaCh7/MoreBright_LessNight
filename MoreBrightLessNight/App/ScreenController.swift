@@ -172,7 +172,7 @@ final class ScreenController: ObservableObject, Identifiable {
         }
 
         if !colorAdjustments.curvesAreIdentity { gamma.setAdjustments(colorAdjustments.curvesOnly) }
-        if !colorAdjustments.vibranceIsNeutral { vibrance.set(vibrance: colorAdjustments.vibrance) }
+        if !colorAdjustments.vibranceIsNeutral { vibrance.set(saturation: colorAdjustments.saturation, vibrance: colorAdjustments.vibrance) }
     }
 
     deinit { tearDown() }
@@ -286,7 +286,7 @@ final class ScreenController: ObservableObject, Identifiable {
         colorAdjustments = new
         new.save(key: key, defaults: defaults)
         gamma.setAdjustments(new.curvesOnly)
-        vibrance.set(vibrance: new.vibrance)
+        vibrance.set(saturation: new.saturation, vibrance: new.vibrance)
     }
 
     func setOverlayCaptureVisible(_ visible: Bool) {

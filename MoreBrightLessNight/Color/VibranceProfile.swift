@@ -21,6 +21,7 @@ enum VibranceStatus: Equatable {
 final class VibranceProfile {
     /// Slider position 0...1 → saturation. 0.5 = neutral (NVIDIA: 50 %).
     static let neutral = 0.5
+    static func isNeutral(_ value: Double) -> Bool { abs(value - neutral) < 0.005 }
     static func saturation(for value: Double) -> Double {
         value <= neutral ? max(0.05, value / neutral) : 1 + (value - neutral) / neutral * 2.0
     }
@@ -43,9 +44,9 @@ final class VibranceProfile {
     }
 
     /// Main thread. Debounced, because installing a profile makes the display re-sync.
-    func set(vibrance: Double) {
+    func set(saturation: Double, vibrance: Double) {
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.apply(vibrance) }
+        let work = DispatchWorkItem { [weak self] in self?.apply(saturation: saturation, vibrance: vibrance) }
         pending = work
         queue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
@@ -62,8 +63,8 @@ final class VibranceProfile {
         DispatchQueue.main.async { [weak self] in self?.onStatus?(status) }
     }
 
-    private func apply(_ value: Double) {
-        guard abs(value - Self.neutral) > 0.005 else {
+    private func apply(saturation: Double, vibrance: Double) {
+        guard !(Self.isNeutral(saturation) && Self.isNeutral(vibrance)) else {
             uninstall()
             report(.off)
             return
@@ -81,7 +82,10 @@ final class VibranceProfile {
             baseData = baseProfileData(info)
         }
         let base = baseData.flatMap(ICC.parse) ?? ICC.srgb
-        let data = ICC.build(from: base, saturation: Self.saturation(for: value))
+        let sat = Self.saturation(for: saturation)
+        let data = Self.isNeutral(vibrance)
+            ? ICC.build(from: base, saturation: sat)
+            : ICC.buildLUT(from: base, saturation: sat, vibrance: (vibrance - Self.neutral) / Self.neutral)
         guard CGColorSpace(iccData: data as CFData) != nil else {
             report(.failed("Generated profile was rejected by macOS"))
             return
@@ -247,6 +251,66 @@ private enum ICC {
             }
         }
 
+        return assemble(base: base, colorants: colorants, extra: [])
+    }
+
+    /// Saturation (linear light) + vibrance (muted colors move more than saturated ones),
+    /// baked into B2A (PCS → device) lookup tables. `vibrance` is -1...1.
+    static func buildLUT(from base: Base, saturation s: Double, vibrance: Double) -> Data {
+        let n = 33
+        let m = base.colorants
+        let l = m.map { $0[1] }
+        guard let inv = invert(rows: [[m[0][0], m[1][0], m[2][0]],
+                                      [m[0][1], m[1][1], m[2][1]],
+                                      [m[0][2], m[1][2], m[2][2]]]) else {
+            return build(from: base, saturation: s)
+        }
+        let curves = base.curves.map(Curve.init)
+        let power = 2.2
+        let xyzMax = 65535.0 / 32768.0
+
+        var clut = Data(capacity: n * n * n * 6)
+        for ix in 0..<n { for iy in 0..<n { for iz in 0..<n {
+            let q = [Double(ix), Double(iy), Double(iz)].map { pow($0 / Double(n - 1), power) * xyzMax }
+            // device linear RGB for this PCS XYZ
+            var c = (0..<3).map { r in min(max(inv[r][0] * q[0] + inv[r][1] * q[1] + inv[r][2] * q[2], 0), 1) }
+            // saturation in linear light: s·c + (1-s)·luma
+            let luma = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
+            c = c.map { min(max(s * $0 + (1 - s) * luma, 0), 1) }
+            // vibrance in a perceptual-ish domain
+            var e = c.map { pow($0, 1 / power) }
+            let hi = e.max() ?? 0, lo = e.min() ?? 0
+            let sat = hi > 0.0001 ? (hi - lo) / hi : 0
+            let f = max(0, 1 + vibrance * 2.5 * (1 - sat))
+            let le = l[0] * e[0] + l[1] * e[1] + l[2] * e[2]
+            e = e.map { min(max(le + f * ($0 - le), 0), 1) }
+            for ch in 0..<3 {
+                let out = curves[ch].inverse(pow(e[ch], power))
+                clut.append(u16(UInt16((min(max(out, 0), 1) * 65535).rounded())))
+            }
+        } } }
+
+        // mft2: 3 in, 3 out, identity matrix, input tables encode PCS XYZ as q^(1/2.2).
+        let inEntries = 4096
+        var lut = Data("mft2".utf8)
+        lut.append(u32(0))
+        lut.append(contentsOf: [3, 3, UInt8(n), 0])
+        for i in 0..<9 { lut.append(u32(i % 4 == 0 ? 0x0001_0000 : 0)) }
+        lut.append(u16(UInt16(inEntries))); lut.append(u16(2))
+        for _ in 0..<3 {
+            for k in 0..<inEntries {
+                let p = Double(k) / Double(inEntries - 1)
+                lut.append(u16(UInt16((pow(p, 1 / power) * 65535).rounded())))
+            }
+        }
+        lut.append(clut)
+        for _ in 0..<3 { lut.append(u16(0)); lut.append(u16(65535)) }
+
+        return assemble(base: base, colorants: base.colorants,
+                        extra: [("B2A0", lut), ("B2A1", lut), ("B2A2", lut)])
+    }
+
+    private static func assemble(base: Base, colorants: [[Double]], extra: [(String, Data)]) -> Data {
         var tags: [(String, Data)] = [
             ("desc", desc("MoreBrightLessNight Vibrance")),
             ("cprt", text("Generated by MoreBrightLessNight")),
@@ -258,17 +322,25 @@ private enum ICC {
             ("gTRC", base.curves[1]),
             ("bTRC", base.curves[2]),
         ]
+        tags += extra
         var table = u32(UInt32(tags.count))
         var body = Data()
         let bodyStart = 128 + 4 + tags.count * 12
+        var offsets: [Data: (Int, Int)] = [:] // identical tag data is stored once
         for (sig, data) in tags {
+            let at: Int
+            if let shared = offsets[data] {
+                at = shared.0
+            } else {
+                at = bodyStart + body.count
+                offsets[data] = (at, data.count)
+                body.append(data)
+                while body.count % 4 != 0 { body.append(0) }
+            }
             table.append(Data(sig.utf8))
-            table.append(u32(UInt32(bodyStart + body.count)))
+            table.append(u32(UInt32(at)))
             table.append(u32(UInt32(data.count)))
-            body.append(data)
-            while body.count % 4 != 0 { body.append(0) }
         }
-        tags.removeAll()
 
         var header = Data(count: 128)
         func put(_ offset: Int, _ bytes: Data) { header.replaceSubrange(offset..<offset + bytes.count, with: bytes) }
@@ -281,9 +353,78 @@ private enum ICC {
         return header + table + body
     }
 
+    /// Tone curve from an ICC 'curv' or 'para' tag, with a numeric inverse.
+    private struct Curve {
+        private let forward: [Double]
+        private static let samples = 4096
+
+        init(_ data: Data) {
+            let b = [UInt8](data)
+            func f32(_ at: Int) -> Double { Double(Int32(bitPattern: ICC.read32(b, at))) / 65536 }
+            var fn: (Double) -> Double = { $0 }
+            let sig = b.count >= 4 ? String(bytes: b[0..<4], encoding: .ascii) : nil
+            if sig == "curv", b.count >= 12 {
+                let count = Int(ICC.read32(b, 8))
+                if count == 1, b.count >= 14 {
+                    let g = Double(UInt16(b[12]) << 8 | UInt16(b[13])) / 256
+                    fn = { pow($0, g) }
+                } else if count > 1, b.count >= 12 + count * 2 {
+                    let table = (0..<count).map { Double(UInt16(b[12 + $0 * 2]) << 8 | UInt16(b[13 + $0 * 2])) / 65535 }
+                    fn = { x in
+                        let p = min(max(x, 0), 1) * Double(count - 1)
+                        let i = min(Int(p), count - 2)
+                        return table[i] + (table[i + 1] - table[i]) * (p - Double(i))
+                    }
+                }
+            } else if sig == "para", b.count >= 16 {
+                let type = Int(UInt16(b[8]) << 8 | UInt16(b[9]))
+                let counts = [1, 3, 4, 5, 7]
+                if type < counts.count, b.count >= 12 + counts[type] * 4 {
+                    let p = (0..<counts[type]).map { f32(12 + $0 * 4) }
+                    fn = { x in
+                        switch type {
+                        case 0: return pow(x, p[0])
+                        case 1: return x >= -p[2] / p[1] ? pow(p[1] * x + p[2], p[0]) : 0
+                        case 2: return x >= -p[2] / p[1] ? pow(p[1] * x + p[2], p[0]) + p[3] : p[3]
+                        case 3: return x >= p[4] ? pow(p[1] * x + p[2], p[0]) : p[3] * x
+                        default: return x >= p[4] ? pow(p[1] * x + p[2], p[0]) + p[5] : p[3] * x + p[6]
+                        }
+                    }
+                }
+            }
+            var samplesOut = (0..<Self.samples).map { fn(Double($0) / Double(Self.samples - 1)) }
+            for i in 1..<samplesOut.count { samplesOut[i] = max(samplesOut[i], samplesOut[i - 1]) }
+            forward = samplesOut
+        }
+
+        /// Device encoding (0...1) that produces linear light `y`.
+        func inverse(_ y: Double) -> Double {
+            let target = min(max(y, forward.first ?? 0), forward.last ?? 1)
+            var lo = 0, hi = forward.count - 1
+            while hi - lo > 1 {
+                let mid = (lo + hi) / 2
+                if forward[mid] < target { lo = mid } else { hi = mid }
+            }
+            let span = forward[hi] - forward[lo]
+            let t = span > 1e-12 ? (target - forward[lo]) / span : 0
+            return (Double(lo) + t) / Double(forward.count - 1)
+        }
+    }
+
+    private static func invert(rows m: [[Double]]) -> [[Double]]? {
+        let a = m[0][0], b = m[0][1], c = m[0][2]
+        let d = m[1][0], e = m[1][1], f = m[1][2]
+        let g = m[2][0], h = m[2][1], i = m[2][2]
+        let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        guard abs(det) > 1e-9 else { return nil }
+        return [[(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+                [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+                [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]]
+    }
+
     // MARK: helpers
 
-    private static func read32(_ b: [UInt8], _ at: Int) -> UInt32 {
+    fileprivate static func read32(_ b: [UInt8], _ at: Int) -> UInt32 {
         UInt32(b[at]) << 24 | UInt32(b[at + 1]) << 16 | UInt32(b[at + 2]) << 8 | UInt32(b[at + 3])
     }
 

@@ -134,25 +134,37 @@ private struct ColorControls: View {
                 .padding(14)
                 .glassCard(cornerRadius: 14)
 
-                AdjustSlider(title: "Digital vibrance", symbol: "drop.fill", tint: .pink,
-                             value: Binding(
-                                get: { screen.colorAdjustments.vibrance },
-                                set: { value in
-                                    var all = screen.colorAdjustments
-                                    all.vibrance = value
-                                    screen.setColorAdjustments(all)
-                                }),
-                             range: 0...1, neutral: VibranceProfile.neutral,
-                             format: { String(format: "%.0f%%", $0 * 100) })
-                    .padding(14)
-                    .glassCard(cornerRadius: 14)
+                VStack(spacing: 14) {
+                    AdjustSlider(title: "Saturation", symbol: "drop.fill", tint: .pink,
+                                 value: Binding(
+                                    get: { screen.colorAdjustments.saturation },
+                                    set: { value in
+                                        var all = screen.colorAdjustments
+                                        all.saturation = value
+                                        screen.setColorAdjustments(all)
+                                    }),
+                                 range: 0...1, neutral: VibranceProfile.neutral,
+                                 format: { String(format: "%.0f%%", $0 * 100) })
+                    AdjustSlider(title: "Vibrance", symbol: "sparkles", tint: .purple,
+                                 value: Binding(
+                                    get: { screen.colorAdjustments.vibrance },
+                                    set: { value in
+                                        var all = screen.colorAdjustments
+                                        all.vibrance = value
+                                        screen.setColorAdjustments(all)
+                                    }),
+                                 range: 0...1, neutral: VibranceProfile.neutral,
+                                 format: { String(format: "%.0f%%", $0 * 100) })
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
 
                 if case .failed(let reason) = screen.vibranceStatus {
                     Label(reason, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else if screen.vibranceStatus == .active {
-                    Label("Vibrance profile active", systemImage: "checkmark.circle.fill")
+                    Label("Color profile active", systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

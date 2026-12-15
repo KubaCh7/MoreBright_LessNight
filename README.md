@@ -46,7 +46,7 @@ Ustawienia → **Kolor**: jasność, kontrast i gamma dla wszystkich kanałów a
 
 - Krzywe trafiają do tabeli transferu ekranu razem z podbiciem jasności. Wspólna tabela, więc jedno nie nadpisuje drugiego.
 - Działa też na ekranach bez EDR.
-- **Digital vibrance** (0-100 %, 50 % = bez zmian, jak w NVIDIA) działa przez profil ICC ekranu: aplikacja bierze profil, który ekran ma, zamienia jego primaries na `M·S⁻¹` (S = macierz nasycenia w świetle liniowym) i instaluje go przez ColorSync dla tego ekranu. Biel i szarości zostają, krzywe tonalne są kopiowane. Profil jest zdejmowany przy wyjściu z aplikacji. Plik leży w `~/Library/Application Support/MoreBrightLessNight/Profiles`.
+- **Nasycenie** i **Vibrance** (0-100 %, 50 % = bez zmian) działają przez profil ICC ekranu: aplikacja bierze profil, który ekran ma, zamienia jego primaries na `M·S⁻¹` (S = macierz nasycenia w świetle liniowym) i instaluje go przez ColorSync dla tego ekranu. Biel i szarości zostają, krzywe tonalne są kopiowane. Profil jest zdejmowany przy wyjściu z aplikacji. Plik leży w `~/Library/Application Support/MoreBrightLessNight/Profiles`.
 
 ### Harmonogram i reguły aplikacji
 

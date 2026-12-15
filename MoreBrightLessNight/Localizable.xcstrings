@@ -1767,22 +1767,32 @@
         }
       }
     },
-    "Digital vibrance": {
+    "Saturation": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Digital vibrance"
+            "value": "Nasycenie"
           }
         }
       }
     },
-    "Vibrance profile active": {
+    "Vibrance": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Profil vibrance aktywny"
+            "value": "Vibrance"
+          }
+        }
+      }
+    },
+    "Color profile active": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil kolorów aktywny"
           }
         }
       }
