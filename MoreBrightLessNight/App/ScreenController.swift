@@ -102,6 +102,7 @@ final class ScreenController: ObservableObject, Identifiable {
     /// Per-display color curves (brightness / contrast / gamma, per channel). Saved by the
     /// panel's persistent key, so they come back when the display is replugged.
     @Published private(set) var colorAdjustments: ColorAdjustments
+    @Published private(set) var vibranceStatus: VibranceStatus = .off
 
     /// Used by the color test to force a gain temporarily.
     var overrideGain: Double? {
@@ -114,7 +115,11 @@ final class ScreenController: ObservableObject, Identifiable {
     private var overlay: EDROverlay?
     private var trigger: EDROverlay?
     private lazy var gamma = GammaBoost(display: displayID)
-    private lazy var vibrance = VibranceProfile(display: displayID)
+    private lazy var vibrance: VibranceProfile = {
+        let profile = VibranceProfile(display: displayID)
+        profile.onStatus = { [weak self] status in self?.vibranceStatus = status }
+        return profile
+    }()
     private var observation: BrightnessObservation?
     private let canWriteBrightness: Bool
     private var pendingBrightness: Double?

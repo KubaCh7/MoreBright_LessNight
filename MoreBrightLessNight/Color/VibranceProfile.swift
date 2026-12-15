@@ -14,16 +14,22 @@ private let vibranceLog = Logger(subsystem: "MoreBrightLessNight", category: "vi
 /// as they are, so the transfer-table boost and the gamma/contrast curves are untouched.
 ///
 /// The profile is removed again when the app quits or the display goes away.
+enum VibranceStatus: Equatable {
+    case off, active, failed(String)
+}
+
 final class VibranceProfile {
     /// Slider position 0...1 → saturation. 0.5 = neutral (NVIDIA: 50 %).
     static let neutral = 0.5
     static func saturation(for value: Double) -> Double {
-        value <= neutral ? max(0.05, value / neutral) : 1 + (value - neutral) / neutral * 1.2
+        value <= neutral ? max(0.05, value / neutral) : 1 + (value - neutral) / neutral * 2.0
     }
 
     private let display: CGDirectDisplayID
     private let queue = DispatchQueue(label: "MoreBrightLessNight.vibrance", qos: .utility)
     private var pending: DispatchWorkItem? // main thread
+    /// Called on the main thread after each attempt.
+    var onStatus: ((VibranceStatus) -> Void)?
 
     // queue-confined
     private var installedURL: URL?
@@ -52,12 +58,20 @@ final class VibranceProfile {
 
     // MARK: queue
 
+    private func report(_ status: VibranceStatus) {
+        DispatchQueue.main.async { [weak self] in self?.onStatus?(status) }
+    }
+
     private func apply(_ value: Double) {
         guard abs(value - Self.neutral) > 0.005 else {
             uninstall()
+            report(.off)
             return
         }
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return }
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else {
+            report(.failed("Display has no ColorSync ID"))
+            return
+        }
         let info = deviceInfo(uuid)
         if !capturedPrevious {
             capturedPrevious = true
@@ -68,12 +82,21 @@ final class VibranceProfile {
         }
         let base = baseData.flatMap(ICC.parse) ?? ICC.srgb
         let data = ICC.build(from: base, saturation: Self.saturation(for: value))
-        guard let url = write(data) else { return }
+        guard CGColorSpace(iccData: data as CFData) != nil else {
+            report(.failed("Generated profile was rejected by macOS"))
+            return
+        }
+        guard let url = write(data) else {
+            report(.failed("Could not write the profile file"))
+            return
+        }
         if install(url, uuid: uuid) {
             if let old = installedURL, old != url { try? FileManager.default.removeItem(at: old) }
             installedURL = url
+            report(.active)
         } else {
             try? FileManager.default.removeItem(at: url)
+            report(.failed("macOS refused to apply the profile to this display"))
         }
     }
 
