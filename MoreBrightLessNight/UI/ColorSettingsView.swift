@@ -159,6 +159,12 @@ private struct ColorControls: View {
                 .padding(14)
                 .glassCard(cornerRadius: 14)
 
+                if !screen.supportsLUTProfiles {
+                    Label("On this display Vibrance works like a gentler Saturation: macOS mishandles the advanced profile it needs on built-in and HDR panels.", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if case .failed(let reason) = screen.vibranceStatus {
                     Label(reason, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)

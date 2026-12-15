@@ -23,6 +23,12 @@ final class VibranceProfile {
     /// Slider position 0...1 → saturation. 0.5 = neutral (NVIDIA: 50 %).
     static let neutral = 0.5
     static func isNeutral(_ value: Double) -> Bool { abs(value - neutral) < 0.005 }
+
+    /// Matrix-only fallback for displays that mishandle lookup-table profiles (the built-in
+    /// XDR panel turns everything blue with them): vibrance becomes a gentler saturation.
+    static func combinedSaturation(saturation: Double, vibrance: Double) -> Double {
+        max(0.05, Self.saturation(for: saturation) * (1 + (vibrance - neutral) / neutral))
+    }
     static func saturation(for value: Double) -> Double {
         value <= neutral ? max(0.05, value / neutral) : 1 + (value - neutral) / neutral * 2.0
     }
@@ -46,9 +52,11 @@ final class VibranceProfile {
     }
 
     /// Main thread. Debounced, because installing a profile makes the display re-sync.
-    func set(saturation: Double, vibrance: Double) {
+    func set(saturation: Double, vibrance: Double, allowLUT: Bool = true) {
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.apply(saturation: saturation, vibrance: vibrance) }
+        let work = DispatchWorkItem { [weak self] in
+            self?.apply(saturation: saturation, vibrance: vibrance, allowLUT: allowLUT)
+        }
         pending = work
         queue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
@@ -65,7 +73,7 @@ final class VibranceProfile {
         DispatchQueue.main.async { [weak self] in self?.onStatus?(status) }
     }
 
-    private func apply(saturation: Double, vibrance: Double) {
+    private func apply(saturation: Double, vibrance: Double, allowLUT: Bool) {
         guard !(Self.isNeutral(saturation) && Self.isNeutral(vibrance)) else {
             uninstall()
             report(.off)
@@ -91,9 +99,14 @@ final class VibranceProfile {
         }
         let base = baseParsed ?? ICC.srgb
         let sat = Self.saturation(for: saturation)
-        let data = Self.isNeutral(vibrance)
-            ? ICC.build(from: base, saturation: sat)
-            : ICC.buildLUT(from: base, saturation: sat, vibrance: (vibrance - Self.neutral) / Self.neutral)
+        let data: Data
+        if Self.isNeutral(vibrance) {
+            data = ICC.build(from: base, saturation: sat)
+        } else if allowLUT {
+            data = ICC.buildLUT(from: base, saturation: sat, vibrance: (vibrance - Self.neutral) / Self.neutral)
+        } else {
+            data = ICC.build(from: base, saturation: Self.combinedSaturation(saturation: saturation, vibrance: vibrance))
+        }
         guard CGColorSpace(iccData: data as CFData) != nil else {
             report(.failed("Generated profile was rejected by macOS"))
             return

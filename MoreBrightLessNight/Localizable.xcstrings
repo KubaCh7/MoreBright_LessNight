@@ -1796,6 +1796,16 @@
           }
         }
       }
+    },
+    "On this display Vibrance works like a gentler Saturation: macOS mishandles the advanced profile it needs on built-in and HDR panels.": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na tym ekranie Vibrance działa jak łagodniejsze Saturation: macOS źle obsługuje zaawansowany profil, którego wymaga, na wbudowanych ekranach i ekranach HDR."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

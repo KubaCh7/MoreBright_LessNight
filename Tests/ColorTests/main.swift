@@ -105,6 +105,11 @@ func test(name: String, data: Data) {
     }
 }
 
+// 3b. Matrix fallback (built-in / EDR panels): neutral is neutral, vibrance still adds color.
+check(abs(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 0.5) - 1) < 1e-9, "fallback: neutral is 1×")
+check(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 1.0) > 1.5, "fallback: vibrance 100% boosts")
+check(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 0.0) < 0.1, "fallback: vibrance 0% greys")
+
 // Base profiles: the stock ones and whatever the main display uses.
 for path in ["/System/Library/ColorSync/Profiles/sRGB Profile.icc",
              "/System/Library/ColorSync/Profiles/Display P3.icc"] {
