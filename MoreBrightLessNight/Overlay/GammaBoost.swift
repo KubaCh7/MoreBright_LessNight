@@ -93,7 +93,7 @@ final class GammaBoost {
     // MARK: queue
 
     private func refresh(animated: Bool) {
-        guard wanted > 1.0001 || !adjustments.isIdentity else {
+        guard wanted > 1.0001 || !adjustments.curvesAreIdentity else {
             stopRamp()
             stopIntegrity()
             releaseTable()

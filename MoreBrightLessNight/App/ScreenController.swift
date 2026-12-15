@@ -114,6 +114,7 @@ final class ScreenController: ObservableObject, Identifiable {
     private var overlay: EDROverlay?
     private var trigger: EDROverlay?
     private lazy var gamma = GammaBoost(display: displayID)
+    private lazy var vibrance = VibranceProfile(display: displayID)
     private var observation: BrightnessObservation?
     private let canWriteBrightness: Bool
     private var pendingBrightness: Double?
@@ -165,7 +166,8 @@ final class ScreenController: ObservableObject, Identifiable {
             self?.handleBrightnessChange(value)
         }
 
-        if !colorAdjustments.isIdentity { gamma.setAdjustments(colorAdjustments) }
+        if !colorAdjustments.curvesAreIdentity { gamma.setAdjustments(colorAdjustments.curvesOnly) }
+        if !colorAdjustments.vibranceIsNeutral { vibrance.set(vibrance: colorAdjustments.vibrance) }
     }
 
     deinit { tearDown() }
@@ -181,6 +183,7 @@ final class ScreenController: ObservableObject, Identifiable {
         trigger?.tearDown()
         trigger = nil
         gamma.restoreNow()
+        vibrance.restoreNow()
     }
 
     // MARK: Derived state
@@ -277,7 +280,8 @@ final class ScreenController: ObservableObject, Identifiable {
         guard new != colorAdjustments else { return }
         colorAdjustments = new
         new.save(key: key, defaults: defaults)
-        gamma.setAdjustments(new)
+        gamma.setAdjustments(new.curvesOnly)
+        vibrance.set(vibrance: new.vibrance)
     }
 
     func setOverlayCaptureVisible(_ visible: Bool) {

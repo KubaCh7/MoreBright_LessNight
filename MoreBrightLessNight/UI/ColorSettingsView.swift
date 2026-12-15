@@ -134,6 +134,19 @@ private struct ColorControls: View {
                 .padding(14)
                 .glassCard(cornerRadius: 14)
 
+                AdjustSlider(title: "Digital vibrance", symbol: "drop.fill", tint: .pink,
+                             value: Binding(
+                                get: { screen.colorAdjustments.vibrance },
+                                set: { value in
+                                    var all = screen.colorAdjustments
+                                    all.vibrance = value
+                                    screen.setColorAdjustments(all)
+                                }),
+                             range: 0...1, neutral: VibranceProfile.neutral,
+                             format: { String(format: "%.0f%%", $0 * 100) })
+                    .padding(14)
+                    .glassCard(cornerRadius: 14)
+
                 HStack {
                     Button {
                         var all = screen.colorAdjustments
@@ -193,7 +206,7 @@ private struct AdjustSlider: View {
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(title)
-                .frame(width: 78, alignment: .leading)
+                .frame(width: 104, alignment: .leading)
             Slider(value: $value, in: range)
                 .tint(tint)
                 .accessibilityLabel(Text(title))

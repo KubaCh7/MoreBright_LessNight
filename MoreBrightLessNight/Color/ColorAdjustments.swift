@@ -38,9 +38,34 @@ struct ColorAdjustments: Codable, Equatable {
     var red = ChannelAdjustment()
     var green = ChannelAdjustment()
     var blue = ChannelAdjustment()
+    /// Digital vibrance, 0...1 like NVIDIA's 0...100 %. 0.5 = unchanged.
+    var vibrance: Double = VibranceProfile.neutral
 
-    var isIdentity: Bool {
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        master = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .master) ?? ChannelAdjustment()
+        red = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .red) ?? ChannelAdjustment()
+        green = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .green) ?? ChannelAdjustment()
+        blue = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .blue) ?? ChannelAdjustment()
+        vibrance = try c.decodeIfPresent(Double.self, forKey: .vibrance) ?? VibranceProfile.neutral
+    }
+
+    var vibranceIsNeutral: Bool { abs(vibrance - VibranceProfile.neutral) < 0.005 }
+
+    /// Only the tone curves (what the transfer table carries).
+    var curvesAreIdentity: Bool {
         master.isIdentity && red.isIdentity && green.isIdentity && blue.isIdentity
+    }
+
+    var isIdentity: Bool { curvesAreIdentity && vibranceIsNeutral }
+
+    /// Same curves with vibrance reset, so vibrance changes don't touch the transfer table.
+    var curvesOnly: ColorAdjustments {
+        var copy = self
+        copy.vibrance = VibranceProfile.neutral
+        return copy
     }
 
     subscript(channel: ColorChannel) -> ChannelAdjustment {
