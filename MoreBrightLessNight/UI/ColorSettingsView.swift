@@ -147,6 +147,16 @@ private struct ColorControls: View {
                     .padding(14)
                     .glassCard(cornerRadius: 14)
 
+                if case .failed(let reason) = screen.vibranceStatus {
+                    Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else if screen.vibranceStatus == .active {
+                    Label("Vibrance profile active", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 HStack {
                     Button {
                         var all = screen.colorAdjustments

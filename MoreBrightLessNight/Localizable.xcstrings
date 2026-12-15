@@ -1776,6 +1776,16 @@
           }
         }
       }
+    },
+    "Vibrance profile active": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil vibrance aktywny"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
