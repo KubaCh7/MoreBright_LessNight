@@ -48,6 +48,19 @@ Ustawienia → **Kolor**: jasność, kontrast i gamma dla wszystkich kanałów a
 - Działa też na ekranach bez EDR.
 - **Nasycenie** i **Vibrance** (0-100 %, 50 % = bez zmian) działają przez profil ICC ekranu: aplikacja bierze profil, który ekran ma, zamienia jego primaries na `M·S⁻¹` (S = macierz nasycenia w świetle liniowym) i instaluje go przez ColorSync dla tego ekranu. Biel i szarości zostają, krzywe tonalne są kopiowane. Profil jest zdejmowany przy wyjściu z aplikacji. Plik leży w `~/Library/Application Support/MoreBrightLessNight/Profiles`.
 
+### Testy kolorów
+
+`Tests/ColorTests/main.swift` działa na Macu w CI (build i release) i blokuje release, gdy coś nie przechodzi:
+- profile neutralne nic nie zmieniają (sRGB, Display P3, profil ekranu runnera),
+- Saturation 0% i 100%: szarości i jasność zostają, nasycenie ×0,05 / ×3,
+- Vibrance 100%: blade kolory mocniej niż nasycone, szarości i jasność zostają,
+- instalacja profilu na ekranie i przywrócenie oryginału,
+- end-to-end: okno z kolorem, zrzut `screencapture`, pomiar tego, co WindowServer naprawdę wysyła na ekran.
+
+```bash
+swiftc -O -o colortests MoreBrightLessNight/Color/*.swift Tests/ColorTests/main.swift && ./colortests
+```
+
 ### Harmonogram i reguły aplikacji
 
 - **Harmonogram** (Ustawienia → Ogólne): przełączanie trybu o wschodzie i zachodzie słońca (np. 1600 po wschodzie, Standard po zachodzie) albo o własnych godzinach.
