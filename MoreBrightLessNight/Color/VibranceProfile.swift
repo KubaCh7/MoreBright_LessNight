@@ -1,5 +1,6 @@
 import AppKit
 import ColorSync
+import CoreImage
 import os
 
 private let vibranceLog = Logger(subsystem: "MoreBrightLessNight", category: "vibrance")
@@ -35,6 +36,7 @@ final class VibranceProfile {
     // queue-confined
     private var installedURL: URL?
     private var baseData: Data?
+    private var baseParsed: ICC.Base?
     private var previousCustom: URL?
     private var capturedPrevious = false
     private var counter = 0
@@ -81,7 +83,13 @@ final class VibranceProfile {
         if baseData == nil {
             baseData = baseProfileData(info)
         }
-        let base = baseData.flatMap(ICC.parse) ?? ICC.srgb
+        if baseParsed == nil {
+            // Measure what the CMM really does with the display's own profile, so only the
+            // saturation changes and brightness, contrast and gamut stay as they are.
+            baseParsed = baseData.flatMap { ICC.sample($0) ?? ICC.parse($0) }
+            if baseParsed == nil { vibranceLog.error("display \(self.display): could not read the display profile, using sRGB") }
+        }
+        let base = baseParsed ?? ICC.srgb
         let sat = Self.saturation(for: saturation)
         let data = Self.isNeutral(vibrance)
             ? ICC.build(from: base, saturation: sat)
@@ -154,6 +162,11 @@ final class VibranceProfile {
            let data = try? Data(contentsOf: url) {
             return data
         }
+        // Last resort: what the display uses right now, unless that is our own profile.
+        if let data = CGDisplayCopyColorSpace(display).copyICCData() as Data?,
+           data.range(of: Data("MoreBrightLessNight".utf8)) == nil {
+            return data
+        }
         return nil
     }
 
@@ -208,6 +221,60 @@ private enum ICC {
         d.append(u32(0)); d.append(u32(1))
         d.append(u16(UInt16((gamma * 256).rounded())))
         return d
+    }
+
+    /// Colorants and tone curves of whatever the display profile really does, measured through
+    /// ColorSync/CoreImage: the primaries from pure R/G/B, each channel's curve from a ramp.
+    static func sample(_ data: Data) -> Base? {
+        guard let source = CGColorSpace(iccData: data as CFData),
+              let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return nil }
+        let context = CIContext(options: [.workingColorSpace: linear, .outputColorSpace: linear])
+
+        func convert(_ r: Double, _ g: Double, _ b: Double) -> [Double]? {
+            guard let color = CIColor(red: r, green: g, blue: b, alpha: 1, colorSpace: source) else { return nil }
+            let image = CIImage(color: color).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
+            var px = [Float](repeating: 0, count: 4)
+            context.render(image, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                           format: .RGBAf, colorSpace: linear)
+            guard px.allSatisfy({ $0.isFinite }) else { return nil }
+            return [Double(px[0]), Double(px[1]), Double(px[2])]
+        }
+
+        // linear sRGB → XYZ (D50, Bradford)
+        let toXYZ: [[Double]] = [[0.4360747, 0.3850649, 0.1430804],
+                                 [0.2225045, 0.7168786, 0.0606169],
+                                 [0.0139322, 0.0971045, 0.7141733]]
+        func xyz(_ c: [Double]) -> [Double] {
+            (0..<3).map { toXYZ[$0][0] * c[0] + toXYZ[$0][1] * c[1] + toXYZ[$0][2] * c[2] }
+        }
+
+        var colorants: [[Double]] = []
+        var curves: [Data] = []
+        let steps = 128
+        for ch in 0..<3 {
+            var full = [0.0, 0.0, 0.0]; full[ch] = 1
+            guard let primary = convert(full[0], full[1], full[2]) else { return nil }
+            let norm = primary.reduce(0) { $0 + $1 * $1 }
+            guard norm > 1e-6 else { return nil }
+            var ramp: [Double] = []
+            for k in 0..<steps {
+                let v = Double(k) / Double(steps - 1)
+                var input = [0.0, 0.0, 0.0]; input[ch] = v
+                guard let out = convert(input[0], input[1], input[2]) else { return nil }
+                let f = (0..<3).reduce(0) { $0 + out[$1] * primary[$1] } / norm
+                ramp.append(min(max(f, 0), 1))
+            }
+            ramp[0] = 0; ramp[steps - 1] = 1
+            for i in 1..<steps { ramp[i] = max(ramp[i], ramp[i - 1]) }
+            var d = Data("curv".utf8)
+            d.append(u32(0)); d.append(u32(UInt32(steps)))
+            for f in ramp { d.append(u16(UInt16((f * 65535).rounded()))) }
+            colorants.append(xyz(primary))
+            curves.append(d)
+        }
+        let white = (0..<3).map { colorants[0][$0] + colorants[1][$0] + colorants[2][$0] }
+        guard white[1] > 0.5 else { return nil }
+        return Base(white: white, colorants: colorants, curves: curves)
     }
 
     static func parse(_ data: Data) -> Base? {
