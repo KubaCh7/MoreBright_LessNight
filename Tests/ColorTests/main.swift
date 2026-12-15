@@ -148,5 +148,92 @@ if CGDisplayCreateUUIDFromDisplayID(main) == nil {
     check(waitFor({ !currentHasMarker() }, seconds: 5), "install: removing restores the original profile")
 }
 
+// 5. End to end: a window with a known color, captured with screencapture, with and without
+//    our profile. Shows what WindowServer really sends to the panel.
+print("\n== end to end (window + screencapture)")
+func endToEnd() {
+    guard let panelData = CGDisplayCopyColorSpace(main).copyICCData() as Data?,
+          let panel = CGColorSpace(iccData: panelData as CFData) else { print("skip: no display profile"); return }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let screenFrame = NSScreen.main?.frame ?? .zero
+    let rect = NSRect(x: 200, y: 200, width: 300, height: 300)
+    let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.level = .screenSaver
+    window.colorSpace = .sRGB
+    window.backgroundColor = NSColor(srgbRed: muted[0], green: muted[1], blue: muted[2], alpha: 1)
+    window.orderFrontRegardless()
+    app.activate(ignoringOtherApps: true)
+    _ = waitFor({ false }, seconds: 1.5)
+
+    let scratch = NSTemporaryDirectory()
+    func capture(_ name: String) -> [Double]? {
+        let path = scratch + "/\(name).png"
+        let topY = screenFrame.height - rect.maxY
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "-R\(Int(rect.midX) - 10),\(Int(topY + rect.height / 2) - 10),20,20", path]
+        try? task.run(); task.waitUntilExit()
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+              let bytes = image.dataProvider?.data as Data? else { return nil }
+        let info = image.bitmapInfo
+        let alpha = image.alphaInfo
+        let littleEndian = info.contains(.byteOrder32Little)
+        let alphaFirst = alpha == .first || alpha == .premultipliedFirst || alpha == .noneSkipFirst
+        var sum = [0.0, 0.0, 0.0]
+        var count = 0.0
+        for y in 0..<image.height {
+            for x in 0..<image.width {
+                let o = y * image.bytesPerRow + x * 4
+                var px = [bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]].map(Double.init)
+                if littleEndian { px.reverse() }
+                let rgb = alphaFirst ? Array(px[1...3]) : Array(px[0...2])
+                for i in 0..<3 { sum[i] += rgb[i] / 255 }
+                count += 1
+            }
+        }
+        let device = sum.map { $0 / count }
+        print("      \(name): device \(device.map(f3)) space \(image.colorSpace?.name.map { $0 as String } ?? "icc")")
+        return device
+    }
+
+    guard let baseline = capture("baseline") else { print("skip: capture failed"); return }
+    let expected = render(muted, from: srgb, to: panel)
+    if maxDiff(baseline, expected) > 0.03 {
+        print("skip: capture doesn't show the test window (expected \(expected.map(f3)))")
+        return
+    }
+    let seenBase = render(baseline, from: panel, to: linear)
+    let vibrance = VibranceProfile(display: main)
+    for (label, sat, vib) in [("saturation 100%", 1.0, 0.5), ("saturation 0%", 0.0, 0.5), ("vibrance 100%", 0.5, 1.0)] {
+        var status: VibranceStatus?
+        vibrance.onStatus = { status = $0 }
+        vibrance.set(saturation: sat, vibrance: vib)
+        _ = waitFor({ status != nil }, seconds: 15)
+        _ = waitFor({ false }, seconds: 2)
+        guard let shot = capture(label.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "%", with: "")) else {
+            check(false, "e2e \(label): capture failed"); continue
+        }
+        let seenNow = render(shot, from: panel, to: linear)
+        let ratio = chroma(seenNow) / max(chroma(seenBase), 1e-6)
+        let lumaErr = abs(luma(seenNow) - luma(seenBase)) / max(luma(seenBase), 1e-6)
+        print("      \(label): chroma ×\(f3(ratio)), luma change \(f3(lumaErr * 100)) %")
+        switch label {
+        case "saturation 0%": check(ratio < 0.3, "e2e \(label): screen goes grey")
+        default: check(ratio > 1.4, "e2e \(label): screen gets more colorful")
+        }
+        check(lumaErr < 0.1, "e2e \(label): brightness kept")
+    }
+    vibrance.restoreNow()
+    _ = waitFor({ false }, seconds: 2)
+    if let after = capture("restored") {
+        check(maxDiff(after, baseline) < 0.02, "e2e: back to the original after reset")
+    }
+    window.orderOut(nil)
+}
+endToEnd()
+
 print("\n\(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
 exit(failures == 0 ? 0 : 1)
