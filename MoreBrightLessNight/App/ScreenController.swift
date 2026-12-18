@@ -48,6 +48,22 @@ enum ScreenStatus: Equatable {
     }
 }
 
+struct LimitEvent: Equatable {
+    let date: Date
+    let nits: Double
+    let headroom: Double
+    let lowPowerMode: Bool
+    let thermal: ProcessInfo.ThermalState
+
+    /// Best guess at why macOS gave less EDR headroom.
+    var reason: String {
+        if lowPowerMode { return String(localized: "Low Power Mode is on: macOS limits HDR brightness") }
+        if thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return String(localized: "The Mac is hot: macOS limits HDR brightness") }
+        if thermal == .fair { return String(localized: "The panel is warm: macOS lowered HDR brightness") }
+        return String(localized: "macOS gave less HDR headroom (bright full-screen content or the system brightness level)")
+    }
+}
+
 /// How bright "100 % macOS brightness" should be.
 enum BoostLevel: String, CaseIterable, Identifiable {
     case off, sustained, peak
@@ -99,6 +115,8 @@ final class ScreenController: ObservableObject, Identifiable {
     /// clipped) and the screen tops out at about this many nits.
     @Published private(set) var limitedToNits: Double?
     @Published private(set) var profile: NitsProfile
+    /// Last time the panel couldn't give the full mode, for Settings → Displays.
+    @Published private(set) var lastLimit: LimitEvent?
     /// Per-display color curves (brightness / contrast / gamma, per channel). Saved by the
     /// panel's persistent key, so they come back when the display is replugged.
     @Published private(set) var colorAdjustments: ColorAdjustments
@@ -132,6 +150,9 @@ final class ScreenController: ObservableObject, Identifiable {
     private var fastPollUntil: Date = .distantPast
     private var headroomTimer: Timer?
     private var headroomTimerInterval: TimeInterval = 0
+    /// Transfer table rides out headroom dips for 2 s (longer would clip
+    /// highlights and tint white for too long when the panel really did lose headroom).
+    private var tableFollower = HeadroomFollower(hold: 2)
     /// Headroom we follow. Rises immediately; drops only after a dip lasts `dipGrace`, so
     /// short transient dips (Cmd+Tab, Space switch, Mission Control animations) don't dim.
     private var stableHeadroom: Double = 1
@@ -230,7 +251,8 @@ final class ScreenController: ObservableObject, Identifiable {
         // (wake-up gain, potential fallback) would push channels past the headroom and clip
         // them, which tints white blue. Window animations don't affect the table anyway.
         if technique == .gammaTable {
-            return currentHeadroom >= 1.05 ? min(requested, currentHeadroom) : 1
+            let headroom = tableHeadroom
+            return headroom >= 1.05 ? min(requested, headroom) : 1
         }
         return min(requested, availableHeadroom)
     }
@@ -238,6 +260,9 @@ final class ScreenController: ObservableObject, Identifiable {
     /// Headroom macOS grants right now. EDR engages lazily: until it does, a small wake-up
     /// gain asks for it (BrightIntosh uses 1.12). After sleep/wake macOS can report a bogus
     /// 1.0 for a long time; then fall back to the potential value (BetterDisplay #4918).
+    /// Headroom the transfer table follows: live, minus short dips.
+    private var tableHeadroom: Double { max(currentHeadroom, tableFollower.value) }
+
     private var availableHeadroom: Double {
         if stableHeadroom >= 1.05 { return stableHeadroom }
         if let since = boostRequestedSince, Date().timeIntervalSince(since) > 5 { return potentialHeadroom }
@@ -322,6 +347,7 @@ final class ScreenController: ObservableObject, Identifiable {
                 fastPollUntil = Date().addingTimeInterval(30)
                 stableHeadroom = currentHeadroom
                 headroomDipSince = nil
+                tableFollower.reset(to: currentHeadroom)
             }
             startHeadroomMonitor()
         } else {
@@ -339,8 +365,10 @@ final class ScreenController: ObservableObject, Identifiable {
                 // The trigger runs whenever a boost is wanted, so EDR engages even while the
                 // table is still at 1× waiting for headroom.
                 if trigger == nil { trigger = EDROverlay(screen: screen, mode: .trigger) }
-                trigger?.setGain(Self.triggerValue, animated: false)
-                gamma.setGain(gain, headroom: currentHeadroom, animated: animated)
+                // Ask for as much EDR as the boost needs: the 1×1 px value tells macOS how
+                // much headroom the content wants.
+                trigger?.setGain(max(Self.triggerValue, min(requestedGain, potentialHeadroom)), animated: false)
+                gamma.setGain(gain, headroom: tableHeadroom, animated: animated)
             } else {
                 gamma.setGain(1, headroom: currentHeadroom, animated: animated)
                 trigger?.setGain(1, animated: false)
@@ -426,7 +454,7 @@ final class ScreenController: ObservableObject, Identifiable {
         if potential != potentialHeadroom { potentialHeadroom = potential }
         if current != currentHeadroom { currentHeadroom = current }
 
-        var stableChanged = false
+        var stableChanged = tableFollower.update(current: current, now: Date())
         if current >= stableHeadroom - 0.01 {
             if abs(current - stableHeadroom) > 0.01 { stableChanged = true }
             stableHeadroom = current
@@ -449,7 +477,14 @@ final class ScreenController: ObservableObject, Identifiable {
             // holding through a dip). Otherwise the gain is capped and nothing clips.
             let clipped = appliedGain > current + 0.05
             if clipped != highlightsClipped { highlightsClipped = clipped }
-            let limit: Double? = requested > current + 0.05 && current >= 1.05 ? profile.sdrNits * current : nil
+            let followed = technique == .gammaTable ? tableHeadroom : current
+            let limit: Double? = requested > followed + 0.05 && followed >= 1.05 ? profile.sdrNits * followed : nil
+            if let limit, limitedToNits == nil {
+                lastLimit = LimitEvent(date: Date(), nits: limit, headroom: followed,
+                                       lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                       thermal: ProcessInfo.processInfo.thermalState)
+                overlayLog.info("display \(self.displayID) limited to \(limit, format: .fixed(precision: 0)) nit (headroom \(followed, format: .fixed(precision: 2)), potential \(self.potentialHeadroom, format: .fixed(precision: 2)))")
+            }
             let shouldUpdate: Bool
             switch (limit, limitedToNits) {
             case (nil, nil): shouldUpdate = false

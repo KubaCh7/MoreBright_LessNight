@@ -1786,6 +1786,56 @@
           }
         }
       }
+    },
+    "Last limit": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostatnie ograniczenie"
+          }
+        }
+      }
+    },
+    "Low Power Mode is on: macOS limits HDR brightness": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb niskiego zużycia energii jest włączony: macOS ogranicza jasność HDR"
+          }
+        }
+      }
+    },
+    "The Mac is hot: macOS limits HDR brightness": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac jest gorący: macOS ogranicza jasność HDR"
+          }
+        }
+      }
+    },
+    "The panel is warm: macOS lowered HDR brightness": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel jest ciepły: macOS obniżył jasność HDR"
+          }
+        }
+      }
+    },
+    "macOS gave less HDR headroom (bright full-screen content or the system brightness level)": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS dał mniej zapasu HDR (jasna zawartość na cały ekran albo poziom jasności systemu)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

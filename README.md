@@ -20,6 +20,7 @@ Dwie techniki do wyboru (Ustawienia → Zaawansowane). Obie wymagają ekranu z E
 - Dla krzywej potęgowej `(k·x)^γ = k^γ·x^γ`, czyli to czyste liniowe wzmocnienie każdego kanału. Kolor i white point zostają, a to, co system miał w tabeli, jest zachowane.
 - Działa w potoku wyświetlania, więc ⌘Tab, przesuwanie biurek trzema palcami i Mission Control go nie przerywają.
 - Co 2 s aplikacja sprawdza, czy ktoś nie podmienił tabeli, i w razie potrzeby nakłada podbicie od nowa.
+- Krótkie spadki headroomu (do 2 s, np. przy ⌘Tab) są przeczekiwane, dłuższe są śledzone. Okno-wyzwalacz prosi o tyle EDR, ile potrzebuje wybrany tryb (wcześniej stałe ×1,6). Ustawienia → Ekrany pokazują ostatnie ograniczenie z prawdopodobną przyczyną (np. tryb niskiego zużycia energii).
 - Mnożnik jest ograniczany tak, żeby **najwyższy kanał** kończył dokładnie na bieżącym headroomie. True Tone i Night Shift ocieplają biel, więc krzywa czerwona kończy się wyżej niż niebieska. Bez tego limitu ciepłe kanały byłyby ucinane pierwsze, a biel robiłaby się niebieskawa. Przy tabeli transferu wzmocnienie podąża za bieżącym headroomem bez przetrzymywania i zgadywania.
 - macOS sam przywraca tabele po zakończeniu procesu, więc crash niczego nie zostawia.
 
@@ -54,11 +55,12 @@ Ustawienia → **Kolor**: jasność, kontrast i gamma dla wszystkich kanałów a
 `Tests/ColorTests/main.swift` działa na Macu w CI (build i release) i blokuje release, gdy coś nie przechodzi:
 - profile neutralne nic nie zmieniają (sRGB, Display P3, profil ekranu runnera),
 - Digital vibrance 0% i 100%: szarości i jasność zostają, nasycenie ×0,05 / ×3, odwrócenie dla wbudowanego ekranu,
+- zapas EDR: krótkie tąpnięcia (do 2 s) nie przyciemniają, dłuższe spadki są śledzone,
 - instalacja profilu na ekranie i przywrócenie oryginału,
 - end-to-end: okno z kolorem, zrzut `screencapture`, pomiar tego, co WindowServer naprawdę wysyła na ekran.
 
 ```bash
-swiftc -O -o colortests MoreBrightLessNight/Color/*.swift Tests/ColorTests/main.swift && ./colortests
+swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/System/HeadroomFollower.swift Tests/ColorTests/main.swift && ./colortests
 ```
 
 ### Harmonogram i reguły aplikacji

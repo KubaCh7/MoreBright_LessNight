@@ -221,6 +221,14 @@ private struct DisplaySettingsSection: View {
                     accessibilityLabel: Text("Brightness for \(screen.name)")
                 )
                 if let nits = screen.limitedToNits { HeadroomLimitNote(nits: nits) }
+                if let event = screen.lastLimit {
+                    LabeledContent("Last limit") {
+                        Text(verbatim: "\(Int(event.nits.rounded())) nit, \(event.date.formatted(date: .omitted, time: .shortened))")
+                    }
+                    Text(verbatim: event.reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if screen.highlightsClipped { ClippedWarning() }
             }
         } header: {

@@ -89,6 +89,25 @@ func test(name: String, data: Data) {
     }
 }
 
+// 0. Headroom follower: brief dips (⌘Tab, animations) must not dim; long drops are followed.
+do {
+    let t0 = Date()
+    var f = HeadroomFollower(hold: 2, initial: 3.2)
+    f.update(current: 1.2, now: t0)
+    check(f.value == 3.2, "headroom: dip starts, boost held")
+    f.update(current: 1.2, now: t0.addingTimeInterval(1.5))
+    check(f.value == 3.2, "headroom: 1.5 s dip still held")
+    f.update(current: 3.2, now: t0.addingTimeInterval(1.8))
+    check(f.value == 3.2 && !f.isHoldingDip, "headroom: recovery clears the dip")
+    f.update(current: 1.2, now: t0.addingTimeInterval(3))
+    f.update(current: 1.2, now: t0.addingTimeInterval(4.9))
+    check(f.value == 3.2, "headroom: new dip held again")
+    let changed = f.update(current: 1.2, now: t0.addingTimeInterval(5.1))
+    check(changed && abs(f.value - 1.2) < 1e-9, "headroom: dip longer than 2 s is followed")
+    f.update(current: 2.5, now: t0.addingTimeInterval(5.2))
+    check(f.value == 2.5, "headroom: rises immediately")
+}
+
 // 3b. Inverted panels get 1/s, so what they show is still s; neutral stays neutral.
 check(abs(VibranceProfile.profileSaturation(for: 0.5, inverted: true) - 1) < 1e-9, "inverted: neutral is 1×")
 check(abs(VibranceProfile.profileSaturation(for: 1.0, inverted: true) - 1 / 3) < 1e-9, "inverted: 100% hands the panel 1/3")

@@ -243,7 +243,12 @@ struct HeadroomLimitNote: View {
         // String interpolation keeps the catalog key "%@" (an Int would make it "%lld").
         let value = String(Int(nits.rounded()))
         Label {
-            Text("The panel gives up to \(value) nit right now")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The panel gives up to \(value) nit right now")
+                if ProcessInfo.processInfo.isLowPowerModeEnabled {
+                    Text("Low Power Mode is on: macOS limits HDR brightness")
+                }
+            }
         } icon: {
             Image(systemName: "info.circle")
         }
