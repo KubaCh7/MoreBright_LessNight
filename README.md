@@ -48,7 +48,7 @@ Ustawienia → **Kolor**: jasność, kontrast i gamma dla wszystkich kanałów a
 - Krzywe trafiają do tabeli transferu ekranu razem z podbiciem jasności. Wspólna tabela, więc jedno nie nadpisuje drugiego.
 - Działa też na ekranach bez EDR.
 - **Digital vibrance** (jeden suwak): 0 % = szaro, 50 % = bez zmian, 100 % = bardzo kolorowo (3× nasycenia). Działa przez profil ICC ekranu: aplikacja mierzy kolory i krzywe ekranu przez ColorSync, zamienia primaries na `M·S⁻¹` (S = macierz nasycenia w świetle liniowym) i instaluje profil dla tego ekranu. Biel, szarości i jasność zostają. Profil jest zdejmowany przy wyjściu z aplikacji i przy 50 %.
-- Wbudowany ekran (i ekrany z EDR) stosuje profil odwrotnie, więc dostaje `1/s`. Profile z tablicami LUT nie są używane: wbudowany ekran robił z nimi wszystko niebieskie.
+- Wbudowany ekran stosuje profil odwrotnie, więc dostaje `1/s` (monitory zewnętrzne normalnie). Po wgraniu albo zdjęciu profilu boost jest od razu nakładany ponownie, a profil po crashu jest sprzątany przy starcie. Profile z tablicami LUT nie są używane: wbudowany ekran robił z nimi wszystko niebieskie.
 
 ### Testy kolorów
 

@@ -90,6 +90,14 @@ final class GammaBoost {
         }
     }
 
+    /// Main thread. Something (a ColorSync profile change) may have replaced the table:
+    /// check now and a little later, instead of waiting for the 2 s integrity timer.
+    func recheckSoon() {
+        for delay in [0.05, 0.3, 1.0] {
+            queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.checkIntegrity() }
+        }
+    }
+
     // MARK: queue
 
     private func refresh(animated: Bool) {

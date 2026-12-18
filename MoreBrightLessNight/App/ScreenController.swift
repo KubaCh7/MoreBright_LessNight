@@ -135,7 +135,12 @@ final class ScreenController: ObservableObject, Identifiable {
     private lazy var gamma = GammaBoost(display: displayID)
     private lazy var vibrance: VibranceProfile = {
         let profile = VibranceProfile(display: displayID)
-        profile.onStatus = { [weak self] status in self?.vibranceStatus = status }
+        profile.onStatus = { [weak self] status in
+            self?.vibranceStatus = status
+            // Installing or removing a ColorSync profile reloads the display's transfer
+            // table, which wipes the boost: put it back right away instead of in ≤ 2 s.
+            self?.gamma.recheckSoon()
+        }
         return profile
     }()
     private var observation: BrightnessObservation?
@@ -193,8 +198,11 @@ final class ScreenController: ObservableObject, Identifiable {
         }
 
         if !colorAdjustments.curvesAreIdentity { gamma.setAdjustments(colorAdjustments.curvesOnly) }
-        if !colorAdjustments.vibranceIsNeutral { vibrance.set(saturation: colorAdjustments.saturation,
-                                                                         inverted: profileIsInverted) }
+        if colorAdjustments.vibranceIsNeutral {
+            vibrance.removeLeftover()
+        } else {
+            vibrance.set(saturation: colorAdjustments.saturation, inverted: profileIsInverted)
+        }
     }
 
     deinit { tearDown() }
@@ -216,8 +224,9 @@ final class ScreenController: ObservableObject, Identifiable {
     // MARK: Derived state
 
     var supportsEDR: Bool { potentialHeadroom > 1.0 }
-    /// Built-in / EDR panels apply a custom display profile the other way round.
-    var profileIsInverted: Bool { supportsEDR || CGDisplayIsBuiltin(displayID) != 0 }
+    /// The built-in panel applies a custom display profile the other way round (seen on a
+    /// MacBook Pro XDR). External monitors, HDR ones included, use it the normal way.
+    var profileIsInverted: Bool { CGDisplayIsBuiltin(displayID) != 0 }
     var controlsSystemBrightness: Bool { canWriteBrightness && systemBrightness != nil }
     var boostLevel: BoostLevel { model?.effectiveLevel ?? .off }
 

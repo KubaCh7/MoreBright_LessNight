@@ -1836,6 +1836,46 @@
           }
         }
       }
+    },
+    "An older copy of the app is still installed": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starsza kopia aplikacji jest nadal zainstalowana"
+          }
+        }
+      }
+    },
+    "%@ is the same app under its old name. Two copies fight over the display settings. Move it to the Trash?": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ to ta sama aplikacja pod starą nazwą. Dwie kopie walczą o ustawienia ekranu. Przenieść ją do Kosza?"
+          }
+        }
+      }
+    },
+    "Move to Trash": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przenieś do Kosza"
+          }
+        }
+      }
+    },
+    "Keep": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zostaw"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

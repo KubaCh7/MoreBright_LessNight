@@ -64,6 +64,24 @@ final class VibranceProfile {
         queue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
+    /// Main thread. A profile of ours left behind by a crash or force quit: remove it, so a
+    /// neutral slider really means the display's own profile. Also deletes stray files.
+    func removeLeftover() {
+        queue.async { [self] in
+            guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return }
+            if let url = customURL(in: deviceInfo(uuid)), isOurs(url) {
+                vibranceLog.info("display \(self.display): removing leftover profile \(url.lastPathComponent, privacy: .public)")
+                if setCustom(kCFNull as Any, uuid: uuid) { report(.off) }
+            }
+            let prefix = "Vibrance-\(display)-"
+            if let files = try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: nil) {
+                for file in files where file.lastPathComponent.hasPrefix(prefix) && file != installedURL {
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+    }
+
     func restoreNow() {
         pending?.cancel()
         pending = nil

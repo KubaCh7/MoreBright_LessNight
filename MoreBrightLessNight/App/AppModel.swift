@@ -194,6 +194,7 @@ final class AppModel: ObservableObject {
 
         reevaluate(applyOverlays: false)
         rebuildScreens()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.checkForOldCopy() }
 
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.evaluateSchedule(force: false) }
         timer.tolerance = 10
@@ -510,6 +511,37 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             if let id = Bundle(url: url)?.bundleIdentifier, appRules[id] == nil { setRule(id, level: .off) }
+        }
+    }
+
+    // MARK: Old copy after the rename
+
+    /// MoreBrightLessNight was renamed MoreBright_ClearNight. Installing the new DMG puts the
+    /// new app next to the old one (same bundle ID): two copies would fight over the
+    /// transfer table and the color profile. Quit the other copy and offer to trash it.
+    private func checkForOldCopy() {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let me = Bundle.main.bundleURL.standardizedFileURL
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        where app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            app.terminate()
+        }
+        let others = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID)
+            .map(\.standardizedFileURL)
+            .filter { $0 != me && ($0.path.hasPrefix("/Applications/") || $0.path.contains("/Applications/")) }
+        guard let old = others.first, !defaults.bool(forKey: "ignoredOldCopy.\(old.path)") else { return }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = String(localized: "An older copy of the app is still installed")
+        alert.informativeText = String(localized: "\(old.lastPathComponent) is the same app under its old name. Two copies fight over the display settings. Move it to the Trash?")
+        alert.addButton(withTitle: String(localized: "Move to Trash"))
+        alert.addButton(withTitle: String(localized: "Keep"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.recycle([old]) { _, error in
+                if let error { overlayLog.error("could not trash old copy: \(error.localizedDescription, privacy: .public)") }
+            }
+        } else {
+            defaults.set(true, forKey: "ignoredOldCopy.\(old.path)")
         }
     }
 
