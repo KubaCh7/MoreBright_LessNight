@@ -1767,26 +1767,6 @@
         }
       }
     },
-    "Saturation": {
-      "localizations": {
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nasycenie"
-          }
-        }
-      }
-    },
-    "Vibrance": {
-      "localizations": {
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vibrance"
-          }
-        }
-      }
-    },
     "Color profile active": {
       "localizations": {
         "pl": {
@@ -1797,12 +1777,12 @@
         }
       }
     },
-    "On this display Vibrance works like a gentler Saturation: macOS mishandles the advanced profile it needs on built-in and HDR panels.": {
+    "Digital vibrance": {
       "localizations": {
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Na tym ekranie Vibrance działa jak łagodniejsze Saturation: macOS źle obsługuje zaawansowany profil, którego wymaga, na wbudowanych ekranach i ekranach HDR."
+            "value": "Digital vibrance"
           }
         }
       }

@@ -172,8 +172,8 @@ final class ScreenController: ObservableObject, Identifiable {
         }
 
         if !colorAdjustments.curvesAreIdentity { gamma.setAdjustments(colorAdjustments.curvesOnly) }
-        if !colorAdjustments.vibranceIsNeutral { vibrance.set(saturation: colorAdjustments.saturation, vibrance: colorAdjustments.vibrance,
-                                                                         allowLUT: supportsLUTProfiles) }
+        if !colorAdjustments.vibranceIsNeutral { vibrance.set(saturation: colorAdjustments.saturation,
+                                                                         inverted: profileIsInverted) }
     }
 
     deinit { tearDown() }
@@ -195,8 +195,8 @@ final class ScreenController: ObservableObject, Identifiable {
     // MARK: Derived state
 
     var supportsEDR: Bool { potentialHeadroom > 1.0 }
-    /// Lookup-table ICC profiles (true vibrance) break the built-in XDR / EDR panels (all blue).
-    var supportsLUTProfiles: Bool { !supportsEDR && CGDisplayIsBuiltin(displayID) == 0 }
+    /// Built-in / EDR panels apply a custom display profile the other way round.
+    var profileIsInverted: Bool { supportsEDR || CGDisplayIsBuiltin(displayID) != 0 }
     var controlsSystemBrightness: Bool { canWriteBrightness && systemBrightness != nil }
     var boostLevel: BoostLevel { model?.effectiveLevel ?? .off }
 
@@ -289,7 +289,7 @@ final class ScreenController: ObservableObject, Identifiable {
         colorAdjustments = new
         new.save(key: key, defaults: defaults)
         gamma.setAdjustments(new.curvesOnly)
-        vibrance.set(saturation: new.saturation, vibrance: new.vibrance, allowLUT: supportsLUTProfiles)
+        vibrance.set(saturation: new.saturation, inverted: profileIsInverted)
     }
 
     func setOverlayCaptureVisible(_ visible: Bool) {

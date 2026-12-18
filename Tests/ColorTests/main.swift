@@ -61,8 +61,7 @@ func test(name: String, data: Data) {
     func profile(_ data: Data) -> CGColorSpace? { CGColorSpace(iccData: data as CFData) }
 
     // 1. Neutral profiles must look exactly like the display's own profile.
-    for (label, built) in [("matrix s=1", ICC.build(from: base, saturation: 1)),
-                           ("LUT s=1 v=0", ICC.buildLUT(from: base, saturation: 1, vibrance: 0))] {
+    for (label, built) in [("matrix s=1", ICC.build(from: base, saturation: 1))] {
         guard let p = profile(built) else { check(false, "\(name) \(label): profile rejected"); continue }
         var worst = 0.0
         for c in grays + colors {
@@ -88,27 +87,13 @@ func test(name: String, data: Data) {
             check(ratio > 1.8, "\(name) \(label): colors get stronger (chroma ×\(f3(ratio)))")
         }
     }
-
-    // 3. Vibrance: muted colors move more than vivid ones, greys stay.
-    if let p = profile(ICC.buildLUT(from: base, saturation: 1, vibrance: 1)) {
-        let grayErr = grays.map { maxDiff(seen($0, profile: p, panel: panel), seen($0, profile: panel, panel: panel)) }.max() ?? 0
-        check(grayErr < 0.015, "\(name) vibrance 100%: greys unchanged (max error \(f3(grayErr)))")
-        let mutedRatio = chroma(seen(muted, profile: p, panel: panel)) / chroma(seen(muted, profile: panel, panel: panel))
-        let vividRatio = chroma(seen(vivid, profile: p, panel: panel)) / chroma(seen(vivid, profile: panel, panel: panel))
-        check(mutedRatio > 1.5, "\(name) vibrance 100%: muted colors boosted (chroma ×\(f3(mutedRatio)))")
-        check(mutedRatio > vividRatio + 0.2, "\(name) vibrance 100%: vivid colors boosted less (×\(f3(vividRatio)))")
-        let before = seen(muted, profile: panel, panel: panel)
-        let lumaErr = abs(luma(seen(muted, profile: p, panel: panel)) - luma(before)) / luma(before)
-        check(lumaErr < 0.08, "\(name) vibrance 100%: brightness kept (luma change \(f3(lumaErr * 100)) %)")
-    } else {
-        check(false, "\(name) vibrance LUT profile rejected")
-    }
 }
 
-// 3b. Matrix fallback (built-in / EDR panels): neutral is neutral, vibrance still adds color.
-check(abs(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 0.5) - 1) < 1e-9, "fallback: neutral is 1×")
-check(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 1.0) > 1.5, "fallback: vibrance 100% boosts")
-check(VibranceProfile.combinedSaturation(saturation: 0.5, vibrance: 0.0) < 0.1, "fallback: vibrance 0% greys")
+// 3b. Inverted panels get 1/s, so what they show is still s; neutral stays neutral.
+check(abs(VibranceProfile.profileSaturation(for: 0.5, inverted: true) - 1) < 1e-9, "inverted: neutral is 1×")
+check(abs(VibranceProfile.profileSaturation(for: 1.0, inverted: true) - 1 / 3) < 1e-9, "inverted: 100% hands the panel 1/3")
+check(abs(VibranceProfile.profileSaturation(for: 0.0, inverted: true) - 20) < 1e-9, "inverted: 0% hands the panel 20×")
+check(VibranceProfile.profileSaturation(for: 1.0, inverted: false) > 2.9, "normal: 100% is 3×")
 
 // Base profiles: the stock ones and whatever the main display uses.
 for path in ["/System/Library/ColorSync/Profiles/sRGB Profile.icc",
@@ -144,7 +129,7 @@ if CGDisplayCreateUUIDFromDisplayID(main) == nil {
     let vibrance = VibranceProfile(display: main)
     var status: VibranceStatus?
     vibrance.onStatus = { status = $0 }
-    vibrance.set(saturation: 1.0, vibrance: 0.5)
+    vibrance.set(saturation: 1.0)
     _ = waitFor({ status != nil }, seconds: 15)
     print("      status: \(String(describing: status))")
     check(status == .active, "install: status active")
@@ -212,10 +197,10 @@ func endToEnd() {
     }
     let seenBase = render(baseline, from: panel, to: linear)
     let vibrance = VibranceProfile(display: main)
-    for (label, sat, vib) in [("saturation 100%", 1.0, 0.5), ("saturation 0%", 0.0, 0.5), ("vibrance 100%", 0.5, 1.0)] {
+    for (label, sat) in [("saturation 100%", 1.0), ("saturation 0%", 0.0)] {
         var status: VibranceStatus?
         vibrance.onStatus = { status = $0 }
-        vibrance.set(saturation: sat, vibrance: vib)
+        vibrance.set(saturation: sat)
         _ = waitFor({ status != nil }, seconds: 15)
         _ = waitFor({ false }, seconds: 2)
         guard let shot = capture(label.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "%", with: "")) else {

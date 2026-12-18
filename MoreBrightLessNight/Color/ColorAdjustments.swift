@@ -38,10 +38,8 @@ struct ColorAdjustments: Codable, Equatable {
     var red = ChannelAdjustment()
     var green = ChannelAdjustment()
     var blue = ChannelAdjustment()
-    /// Saturation: every color moves away from grey equally. 0...1, 0.5 = unchanged.
+    /// Digital vibrance / saturation: 0 = grey, 0.5 = unchanged, 1 = very colorful.
     var saturation: Double = VibranceProfile.neutral
-    /// Vibrance: muted colors are boosted more than already saturated ones. 0...1, 0.5 = unchanged.
-    var vibrance: Double = VibranceProfile.neutral
 
     init() {}
 
@@ -52,10 +50,9 @@ struct ColorAdjustments: Codable, Equatable {
         green = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .green) ?? ChannelAdjustment()
         blue = try c.decodeIfPresent(ChannelAdjustment.self, forKey: .blue) ?? ChannelAdjustment()
         saturation = try c.decodeIfPresent(Double.self, forKey: .saturation) ?? VibranceProfile.neutral
-        vibrance = try c.decodeIfPresent(Double.self, forKey: .vibrance) ?? VibranceProfile.neutral
     }
 
-    var vibranceIsNeutral: Bool { VibranceProfile.isNeutral(vibrance) && VibranceProfile.isNeutral(saturation) }
+    var vibranceIsNeutral: Bool { VibranceProfile.isNeutral(saturation) }
 
     /// Only the tone curves (what the transfer table carries).
     var curvesAreIdentity: Bool {
@@ -67,7 +64,6 @@ struct ColorAdjustments: Codable, Equatable {
     /// Same curves with vibrance reset, so vibrance changes don't touch the transfer table.
     var curvesOnly: ColorAdjustments {
         var copy = self
-        copy.vibrance = VibranceProfile.neutral
         copy.saturation = VibranceProfile.neutral
         return copy
     }

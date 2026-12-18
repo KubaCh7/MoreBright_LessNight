@@ -135,7 +135,7 @@ private struct ColorControls: View {
                 .glassCard(cornerRadius: 14)
 
                 VStack(spacing: 14) {
-                    AdjustSlider(title: "Saturation", symbol: "drop.fill", tint: .pink,
+                    AdjustSlider(title: "Digital vibrance", symbol: "drop.fill", tint: .pink,
                                  value: Binding(
                                     get: { screen.colorAdjustments.saturation },
                                     set: { value in
@@ -145,26 +145,10 @@ private struct ColorControls: View {
                                     }),
                                  range: 0...1, neutral: VibranceProfile.neutral,
                                  format: { String(format: "%.0f%%", $0 * 100) })
-                    AdjustSlider(title: "Vibrance", symbol: "sparkles", tint: .purple,
-                                 value: Binding(
-                                    get: { screen.colorAdjustments.vibrance },
-                                    set: { value in
-                                        var all = screen.colorAdjustments
-                                        all.vibrance = value
-                                        screen.setColorAdjustments(all)
-                                    }),
-                                 range: 0...1, neutral: VibranceProfile.neutral,
-                                 format: { String(format: "%.0f%%", $0 * 100) })
                 }
                 .padding(14)
                 .glassCard(cornerRadius: 14)
 
-                if !screen.supportsLUTProfiles {
-                    Label("On this display Vibrance works like a gentler Saturation: macOS mishandles the advanced profile it needs on built-in and HDR panels.", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if case .failed(let reason) = screen.vibranceStatus {
                     Label(reason, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)

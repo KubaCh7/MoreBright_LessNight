@@ -24,11 +24,12 @@ final class VibranceProfile {
     static let neutral = 0.5
     static func isNeutral(_ value: Double) -> Bool { abs(value - neutral) < 0.005 }
 
-    /// Matrix-only fallback for displays that mishandle lookup-table profiles (the built-in
-    /// XDR panel turns everything blue with them): vibrance becomes a gentler saturation.
-    static func combinedSaturation(saturation: Double, vibrance: Double) -> Double {
-        max(0.05, Self.saturation(for: saturation) * (1 + (vibrance - neutral) / neutral))
+    /// Slider 0 % = grey, 50 % = unchanged, 100 % = 3× saturation.
+    static func profileSaturation(for value: Double, inverted: Bool) -> Double {
+        let s = saturation(for: value)
+        return inverted ? 1 / s : s
     }
+
     static func saturation(for value: Double) -> Double {
         value <= neutral ? max(0.05, value / neutral) : 1 + (value - neutral) / neutral * 2.0
     }
@@ -52,10 +53,12 @@ final class VibranceProfile {
     }
 
     /// Main thread. Debounced, because installing a profile makes the display re-sync.
-    func set(saturation: Double, vibrance: Double, allowLUT: Bool = true) {
+    /// `inverted`: the panel applies the profile the other way round (built-in / EDR panels,
+    /// seen on a MacBook Pro XDR: 0 % got more colorful, 100 % greyer), so we hand it 1/s.
+    func set(saturation: Double, inverted: Bool = false) {
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            self?.apply(saturation: saturation, vibrance: vibrance, allowLUT: allowLUT)
+            self?.apply(saturation: saturation, inverted: inverted)
         }
         pending = work
         queue.asyncAfter(deadline: .now() + 0.25, execute: work)
@@ -73,8 +76,8 @@ final class VibranceProfile {
         DispatchQueue.main.async { [weak self] in self?.onStatus?(status) }
     }
 
-    private func apply(saturation: Double, vibrance: Double, allowLUT: Bool) {
-        guard !(Self.isNeutral(saturation) && Self.isNeutral(vibrance)) else {
+    private func apply(saturation: Double, inverted: Bool) {
+        guard !Self.isNeutral(saturation) else {
             uninstall()
             report(.off)
             return
@@ -98,15 +101,7 @@ final class VibranceProfile {
             if baseParsed == nil { vibranceLog.error("display \(self.display): could not read the display profile, using sRGB") }
         }
         let base = baseParsed ?? ICC.srgb
-        let sat = Self.saturation(for: saturation)
-        let data: Data
-        if Self.isNeutral(vibrance) {
-            data = ICC.build(from: base, saturation: sat)
-        } else if allowLUT {
-            data = ICC.buildLUT(from: base, saturation: sat, vibrance: (vibrance - Self.neutral) / Self.neutral)
-        } else {
-            data = ICC.build(from: base, saturation: Self.combinedSaturation(saturation: saturation, vibrance: vibrance))
-        }
+        let data = ICC.build(from: base, saturation: Self.profileSaturation(for: saturation, inverted: inverted))
         guard CGColorSpace(iccData: data as CFData) != nil else {
             report(.failed("Generated profile was rejected by macOS"))
             return
@@ -343,125 +338,6 @@ enum ICC {
         return assemble(base: base, colorants: colorants, extra: [])
     }
 
-    /// Saturation (linear light) + vibrance (muted colors move more than saturated ones).
-    /// ICC v4 lutBtoA: PCS → matrix (M⁻¹) → inverse tone curves → CLUT in device space → device.
-    /// The CLUT works on device values, so grey sits exactly on the grid diagonal and a neutral
-    /// setting is an exact identity. `vibrance` is -1...1.
-    static func buildLUT(from base: Base, saturation s: Double, vibrance: Double) -> Data {
-        let n = 33
-        let m = base.colorants
-        let l = m.map { $0[1] }
-        let rows = [[m[0][0], m[1][0], m[2][0]],
-                    [m[0][1], m[1][1], m[2][1]],
-                    [m[0][2], m[1][2], m[2][2]]]
-        guard let inv = invert(rows: rows) else { return build(from: base, saturation: s) }
-        let curves = base.curves.map(Curve.init)
-        let power = 2.2
-        // v4 lut elements see PCS XYZ normalised so that 1.0 = 65535/32768.
-        let pcsScale = 65535.0 / 32768.0
-
-        // CLUT over device values.
-        var clut = Data(capacity: n * n * n * 6)
-        for ix in 0..<n { for iy in 0..<n { for iz in 0..<n {
-            let d = [ix, iy, iz].map { Double($0) / Double(n - 1) }
-            var c = (0..<3).map { curves[$0].value(d[$0]) }
-            let yBefore = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
-            let luma = yBefore
-            c = c.map { min(max(s * $0 + (1 - s) * luma, 0), 1) }
-            if vibrance != 0 {
-                var e = c.map { pow($0, 1 / power) }
-                let hi = e.max() ?? 0, lo = e.min() ?? 0
-                let sat = hi > 0.0001 ? (hi - lo) / hi : 0
-                let f = max(0, 1 + vibrance * 2.5 * (1 - sat))
-                let le = l[0] * e[0] + l[1] * e[1] + l[2] * e[2]
-                e = e.map { min(max(le + f * ($0 - le), 0), 1) }
-                c = e.map { pow($0, power) }
-                // keep the brightness (linear luminance) where the gamut allows it
-                let yAfter = l[0] * c[0] + l[1] * c[1] + l[2] * c[2]
-                if yAfter > 1e-6 {
-                    let k = yBefore / yAfter
-                    c = c.map { min($0 * k, 1) }
-                }
-            }
-            for ch in 0..<3 {
-                let out = curves[ch].inverse(c[ch])
-                clut.append(u16(UInt16((min(max(out, 0), 1) * 65535).rounded())))
-            }
-        } } }
-
-        let identity = identityCurve()
-        let inverseCurves = curves.map { curve -> Data in
-            let count = 4096
-            var d = Data("curv".utf8)
-            d.append(u32(0)); d.append(u32(UInt32(count)))
-            for k in 0..<count {
-                d.append(u16(UInt16((min(max(curve.inverse(Double(k) / Double(count - 1)), 0), 1) * 65535).rounded())))
-            }
-            return d
-        }
-
-        // PCS → device
-        let b2aMatrix = inv.map { row in row.map { $0 * pcsScale } }
-        let b2a = lutElement(type: "mBA ", b: [identity, identity, identity], matrix: b2aMatrix,
-                             m: inverseCurves, clut: (n, clut), a: [identity, identity, identity])
-        // device → PCS: the panel as it really is.
-        let a2bMatrix = rows.map { row in row.map { $0 / pcsScale } }
-        let a2b = lutElement(type: "mAB ", b: [identity, identity, identity], matrix: a2bMatrix,
-                             m: base.curves, clut: nil, a: nil)
-
-        return assemble(base: base, colorants: nil, version: 0x0430_0000,
-                        extra: [("A2B0", a2b), ("A2B1", a2b), ("A2B2", a2b),
-                                ("B2A0", b2a), ("B2A1", b2a), ("B2A2", b2a)])
-    }
-
-    private static func identityCurve() -> Data {
-        var d = Data("curv".utf8)
-        d.append(u32(0)); d.append(u32(0))
-        return d
-    }
-
-    /// lutAtoBType / lutBtoAType. Element order in the file: B, matrix, M, CLUT, A.
-    private static func lutElement(type: String, b: [Data], matrix: [[Double]], m: [Data],
-                                   clut: (Int, Data)?, a: [Data]?) -> Data {
-        var body = Data()
-        let headerSize = 32
-        func pad() { while body.count % 4 != 0 { body.append(0) } }
-        func place(_ curves: [Data]) -> UInt32 {
-            let at = UInt32(headerSize + body.count)
-            for c in curves { body.append(c); pad() }
-            return at
-        }
-        let bOffset = place(b)
-        let matrixOffset = UInt32(headerSize + body.count)
-        for row in matrix { for v in row { body.append(u32(UInt32(bitPattern: Int32((v * 65536).rounded())))) } }
-        for _ in 0..<3 { body.append(u32(0)) }
-        let mOffset = place(m)
-        var clutOffset: UInt32 = 0
-        if let (grid, data) = clut {
-            clutOffset = UInt32(headerSize + body.count)
-            var dims = [UInt8](repeating: 0, count: 16)
-            dims[0] = UInt8(grid); dims[1] = UInt8(grid); dims[2] = UInt8(grid)
-            body.append(contentsOf: dims)
-            body.append(contentsOf: [2, 0, 0, 0])
-            body.append(data)
-            pad()
-        }
-        let aOffset = a.map(place) ?? 0
-
-        var d = Data(type.utf8)
-        d.append(u32(0))
-        d.append(contentsOf: [3, 3, 0, 0])
-        if type == "mAB " {
-            // offsets: B, matrix, M, CLUT, A
-            d.append(u32(bOffset)); d.append(u32(matrixOffset)); d.append(u32(mOffset))
-            d.append(u32(clutOffset)); d.append(u32(aOffset))
-        } else {
-            d.append(u32(bOffset)); d.append(u32(matrixOffset)); d.append(u32(mOffset))
-            d.append(u32(clutOffset)); d.append(u32(aOffset))
-        }
-        return d + body
-    }
-
     private static func assemble(base: Base, colorants: [[Double]]?, version: UInt32 = 0x0240_0000,
                                  extra: [(String, Data)]) -> Data {
         let v4 = version >= 0x0400_0000
@@ -510,82 +386,6 @@ enum ICC {
         put(68, u32(0x0000_F6D6)); put(72, u32(0x0001_0000)); put(76, u32(0x0000_D32D)) // D50
         put(80, Data("mbln".utf8))
         return header + table + body
-    }
-
-    /// Tone curve from an ICC 'curv' or 'para' tag, with a numeric inverse.
-    private struct Curve {
-        private let forward: [Double]
-        private static let samples = 4096
-
-        init(_ data: Data) {
-            let b = [UInt8](data)
-            func f32(_ at: Int) -> Double { Double(Int32(bitPattern: ICC.read32(b, at))) / 65536 }
-            var fn: (Double) -> Double = { $0 }
-            let sig = b.count >= 4 ? String(bytes: b[0..<4], encoding: .ascii) : nil
-            if sig == "curv", b.count >= 12 {
-                let count = Int(ICC.read32(b, 8))
-                if count == 1, b.count >= 14 {
-                    let g = Double(UInt16(b[12]) << 8 | UInt16(b[13])) / 256
-                    fn = { pow($0, g) }
-                } else if count > 1, b.count >= 12 + count * 2 {
-                    let table = (0..<count).map { Double(UInt16(b[12 + $0 * 2]) << 8 | UInt16(b[13 + $0 * 2])) / 65535 }
-                    fn = { x in
-                        let p = min(max(x, 0), 1) * Double(count - 1)
-                        let i = min(Int(p), count - 2)
-                        return table[i] + (table[i + 1] - table[i]) * (p - Double(i))
-                    }
-                }
-            } else if sig == "para", b.count >= 16 {
-                let type = Int(UInt16(b[8]) << 8 | UInt16(b[9]))
-                let counts = [1, 3, 4, 5, 7]
-                if type < counts.count, b.count >= 12 + counts[type] * 4 {
-                    let p = (0..<counts[type]).map { f32(12 + $0 * 4) }
-                    fn = { x in
-                        switch type {
-                        case 0: return pow(x, p[0])
-                        case 1: return x >= -p[2] / p[1] ? pow(p[1] * x + p[2], p[0]) : 0
-                        case 2: return x >= -p[2] / p[1] ? pow(p[1] * x + p[2], p[0]) + p[3] : p[3]
-                        case 3: return x >= p[4] ? pow(p[1] * x + p[2], p[0]) : p[3] * x
-                        default: return x >= p[4] ? pow(p[1] * x + p[2], p[0]) + p[5] : p[3] * x + p[6]
-                        }
-                    }
-                }
-            }
-            var samplesOut = (0..<Self.samples).map { fn(Double($0) / Double(Self.samples - 1)) }
-            for i in 1..<samplesOut.count { samplesOut[i] = max(samplesOut[i], samplesOut[i - 1]) }
-            forward = samplesOut
-        }
-
-        /// Linear light for device encoding `x` (0...1).
-        func value(_ x: Double) -> Double {
-            let p = min(max(x, 0), 1) * Double(forward.count - 1)
-            let i = min(Int(p), forward.count - 2)
-            return forward[i] + (forward[i + 1] - forward[i]) * (p - Double(i))
-        }
-
-        /// Device encoding (0...1) that produces linear light `y`.
-        func inverse(_ y: Double) -> Double {
-            let target = min(max(y, forward.first ?? 0), forward.last ?? 1)
-            var lo = 0, hi = forward.count - 1
-            while hi - lo > 1 {
-                let mid = (lo + hi) / 2
-                if forward[mid] < target { lo = mid } else { hi = mid }
-            }
-            let span = forward[hi] - forward[lo]
-            let t = span > 1e-12 ? (target - forward[lo]) / span : 0
-            return (Double(lo) + t) / Double(forward.count - 1)
-        }
-    }
-
-    private static func invert(rows m: [[Double]]) -> [[Double]]? {
-        let a = m[0][0], b = m[0][1], c = m[0][2]
-        let d = m[1][0], e = m[1][1], f = m[1][2]
-        let g = m[2][0], h = m[2][1], i = m[2][2]
-        let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
-        guard abs(det) > 1e-9 else { return nil }
-        return [[(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
-                [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
-                [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]]
     }
 
     // MARK: helpers
