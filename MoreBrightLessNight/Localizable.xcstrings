@@ -1916,6 +1916,16 @@
           }
         }
       }
+    },
+    "Last move": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostatnie przesunięcie"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

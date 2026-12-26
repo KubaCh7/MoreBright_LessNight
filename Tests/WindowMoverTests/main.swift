@@ -189,24 +189,30 @@ if let start = helperFrame() {
         return value as? Bool == true
     }
 
-    /// Control: what plain position changes look like in an app with enhanced UI on.
-    AXUIElementSetAttributeValue(helperApp, enhancedUI, kCFBooleanTrue); pump(0.3)
-    print("      enhanced UI on: \(enhanced())")
-    var list: CFTypeRef?
-    AXUIElementCopyAttributeValue(helperApp, kAXWindowsAttribute as CFString, &list)
-    if let element = (list as? [AXUIElement])?.first {
+    /// What this machine can do at best: plain position changes at 120 Hz, no mouse involved.
+    func rawMoves(enhanced on: Bool) -> Motion {
+        AXUIElementSetAttributeValue(helperApp, enhancedUI, on ? kCFBooleanTrue : kCFBooleanFalse); pump(0.3)
+        var list: CFTypeRef?
+        AXUIElementCopyAttributeValue(helperApp, kAXWindowsAttribute as CFString, &list)
+        guard let element = (list as? [AXUIElement])?.first else { return Motion() }
+        func put(_ x: CGFloat) {
+            var p = CGPoint(x: x, y: moved.minY)
+            AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+        }
         let result = sample {
+            let began = Date()
             for i in 1...240 {
-                var p = CGPoint(x: moved.minX + CGFloat(i), y: moved.minY)
-                AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
-                usleep(8333)
+                put(moved.minX + CGFloat(i))
+                let wait = began.addingTimeInterval(Double(i) / 120).timeIntervalSinceNow
+                if wait > 0 { usleep(UInt32(wait * 1_000_000)) }
             }
         }
-        print("      smooth control (enhanced UI, not switched off): \(result.text)")
-        var p = moved.origin
-        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
-        pump(1)
+        put(moved.minX); pump(0.6)
+        return result
     }
+    let ceiling = rawMoves(enhanced: false)
+    print("      smooth ceiling of this machine: \(ceiling.text)")
+    print("      smooth ceiling with enhanced UI left on: \(rawMoves(enhanced: true).text)")
 
     for isEnhanced in [false, true] {
         let name = isEnhanced ? "enhanced UI app" : "normal app"
@@ -223,7 +229,7 @@ if let start = helperFrame() {
         }
         pump(0.2)
         print("      smooth \(name): \(result.text)")
-        check(result.perSecond >= 60, "e2e: \(name) moves continuously during the drag")
+        check(result.perSecond >= ceiling.perSecond * 0.85, "e2e: \(name) moves as smoothly as the machine allows")
         check(result.longestStop < 0.1, "e2e: \(name) has no visible stops")
         check(abs((helperFrame()?.minX ?? 0) - moved.minX - 240) <= 1, "e2e: \(name) is in place before the button is released")
         glide(.leftMouseDragged, from: CGPoint(x: center.x + 240, y: center.y), by: CGVector(dx: -240, dy: 0))

@@ -17,14 +17,17 @@ jobs:
           xcodebuild -version
       - name: Xcode version
         run: xcodebuild -version
+      - name: Compile tests
+        run: |
+          swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/System/HeadroomFollower.swift Tests/ColorTests/main.swift & color=$!
+          swiftc -O -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift & mover=$!
+          wait $color
+          wait $mover
+      # One after the other: both use the screen and measure timing.
       - name: Color tests
-        run: |
-          swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/System/HeadroomFollower.swift Tests/ColorTests/main.swift
-          ./colortests
+        run: ./colortests
       - name: Window mover tests
-        run: |
-          swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift
-          ./movertests
+        run: ./movertests
       - name: Build (Release, arm64)
         run: |
           set -o pipefail

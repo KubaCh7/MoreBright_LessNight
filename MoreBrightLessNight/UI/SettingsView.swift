@@ -61,6 +61,12 @@ struct GeneralSettingsView: View {
 
             Section {
                 MoveWindowsToggle()
+                if model.moveWindowsWithFn, let drag = model.windowMover.lastDrag {
+                    LabeledContent("Last move") {
+                        Text(verbatim: "\(drag.app): \(Int(drag.perSecond.rounded()))/s, start \(Int(drag.lookup.rounded())) ms, max \(Int(drag.slowest.rounded())) ms")
+                            .monospacedDigit()
+                    }
+                }
             } header: {
                 Label("Windows", systemImage: "macwindow")
             } footer: {

@@ -19,6 +19,19 @@ final class WindowMover: ObservableObject {
     /// Main thread.
     @Published private(set) var isTrusted = AXIsProcessTrusted()
     private(set) var isRunning = false
+    /// Measurements of the last drag, shown in Settings.
+    @Published private(set) var lastDrag: DragReport?
+
+    struct DragReport: Equatable {
+        let app: String
+        /// Press to window found, ms.
+        let lookup: Double
+        let moves: Int
+        let seconds: Double
+        /// Longest time the app took for one move, ms.
+        let slowest: Double
+        var perSecond: Double { Double(moves) / max(seconds, 0.001) }
+    }
 
     private var monitors: [Any] = []
     private var trustTimer: Timer?
@@ -42,6 +55,11 @@ final class WindowMover: ObservableObject {
         /// The app whose AXEnhancedUserInterface we switched off for the drag.
         var enhancedApp: AXUIElement?
         var isMoving = false
+        var pid: pid_t = 0
+        var lookup = 0.0
+        var firstMove = 0.0
+        var moves = 0
+        var slowest = 0.0
     }
     private var startCursor = CGPoint.zero
     private var lastCursor = CGPoint.zero
@@ -118,6 +136,7 @@ final class WindowMover: ObservableObject {
         // fn alone. Arrow and F keys also carry .function, hence the key code check.
         fnHeld = event.keyCode == UInt16(kVK_Function) && flags == .function
         updateTap()
+        if fnHeld { queue.async { [weak self] in self?.warmUp() } }
     }
 
     // MARK: Event tap (main thread)
@@ -222,17 +241,37 @@ final class WindowMover: ObservableObject {
         }
     }
 
+    /// The first Accessibility question to an app can take long (Electron builds its whole
+    /// tree), so ask as soon as fn goes down, before the drag starts.
+    private func warmUp() {
+        guard drag == nil, let cursor = CGEvent(source: nil)?.location, let window = Self.topWindow(at: cursor),
+              window.pid != ProcessInfo.processInfo.processIdentifier else { return }
+        let app = AXUIElementCreateApplication(window.pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        _ = Self.attribute(app, kAXWindowsAttribute)
+    }
+
     /// Looks the window up on press, so the first movement isn't delayed.
     private func begin(_ window: WindowInfo, at cursor: CGPoint) {
         end()
         startCursor = cursor
         lastCursor = cursor
+        let began = CACurrentMediaTime()
         drag = grab(window)
+        drag?.pid = window.pid
+        drag?.lookup = (CACurrentMediaTime() - began) * 1000
     }
 
     private func end() {
         if let app = drag?.enhancedApp {
             AXUIElementSetAttributeValue(app, Self.enhancedUI as CFString, kCFBooleanTrue)
+        }
+        if let drag, drag.moves > 1 {
+            let report = DragReport(app: NSRunningApplication(processIdentifier: drag.pid)?.localizedName ?? "?",
+                                    lookup: drag.lookup, moves: drag.moves,
+                                    seconds: CACurrentMediaTime() - drag.firstMove, slowest: drag.slowest)
+            moverLog.info("moved \(report.app, privacy: .public): \(report.moves) moves, \(Int(report.perSecond))/s, lookup \(Int(report.lookup)) ms, slowest \(Int(report.slowest)) ms")
+            DispatchQueue.main.async { [weak self] in self?.lastDrag = report }
         }
         drag = nil
     }
@@ -243,11 +282,16 @@ final class WindowMover: ObservableObject {
         if !current.isMoving {
             guard hypot(cursor.x - startCursor.x, cursor.y - startCursor.y) >= Self.threshold else { return }
             drag?.isMoving = true
-            bringToFront(current.target)
+            drag?.firstMove = CACurrentMediaTime()
         }
         let position = CGPoint(x: current.origin.x + cursor.x - startCursor.x,
                                y: current.origin.y + cursor.y - startCursor.y)
-        if !move(current.target, to: position) { end() }
+        let began = CACurrentMediaTime()
+        guard move(current.target, to: position) else { return end() }
+        drag?.moves += 1
+        drag?.slowest = max(current.slowest, (CACurrentMediaTime() - began) * 1000)
+        // After the first move and off this queue: raising can take a while in a busy app.
+        if !current.isMoving { bringToFront(current.target) }
     }
 
     private func grab(_ window: WindowInfo) -> Drag? {
@@ -277,8 +321,10 @@ final class WindowMover: ObservableObject {
         case .own(let number):
             DispatchQueue.main.async { NSApp.window(withWindowNumber: number)?.orderFrontRegardless() }
         case .accessibility(let app, let window):
-            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-            AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            DispatchQueue.global(qos: .userInitiated).async {
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
         }
     }
 
