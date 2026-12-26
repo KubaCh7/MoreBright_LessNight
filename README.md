@@ -77,6 +77,7 @@ Popover albo Ustawienia → Ogólne → **fn + lewy przycisk przesuwa okna** (do
 - Wymaga zgody na Dostępność. Aplikacja jest podpisana ad-hoc, więc po aktualizacji macOS może chcieć zgody ponownie (usuń ją z listy i dodaj jeszcze raz).
 - Obserwowane są tylko zmiany klawiszy modyfikujących (pasywny monitor `NSEvent`), nigdy wpisywane znaki.
 - `CGEventTap` obejmuje wyłącznie lewy przycisk myszy i jest włączony tylko, gdy fn jest wciśnięty. Dzięki temu przeciąganie nie zaznacza tekstu w aplikacji pod spodem. Zwykłe fn + klik jest przekazywane dalej.
+- Puszczenie fn w trakcie nie upuszcza okna: jedzie, dopóki trzymasz lewy przycisk.
 - Okna na pełnym ekranie, Dock i pasek menu są pomijane.
 - Test end-to-end w CI (blokuje release): wciska fn, przeciąga i sprawdza pozycję okna innego procesu. Lokalnie terminal potrzebuje zgody na Dostępność, inaczej ta część jest pomijana.
 
