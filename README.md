@@ -70,14 +70,15 @@ swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/Sy
   - Działa jak Night Shift: ręczna zmiana obowiązuje do następnego przełączenia.
 - **Reguły aplikacji** (Ustawienia → Aplikacje): gdy wybrana aplikacja jest na pierwszym planie, jej tryb zastępuje wybraną jasność (np. Lightroom → Standard).
 
-### Przesuwanie okien z fn
+### Przesuwanie okien: fn + lewy przycisk
 
-Popover albo Ustawienia → Ogólne → **Przytrzymaj fn, żeby przesuwać okna** (domyślnie wyłączone). Trzymasz fn, ruszasz kursorem, a okno pod nim jedzie razem z nim i wychodzi na wierzch, bez klikania (jak „Move windows” w BetterTouchTool).
+Popover albo Ustawienia → Ogólne → **fn + lewy przycisk przesuwa okna** (domyślnie wyłączone). Trzymasz fn i przeciągasz lewym przyciskiem w dowolnym miejscu okna, a ono jedzie za kursorem i wychodzi na wierzch.
 
 - Wymaga zgody na Dostępność. Aplikacja jest podpisana ad-hoc, więc po aktualizacji macOS może chcieć zgody ponownie (usuń ją z listy i dodaj jeszcze raz).
-- Obserwowane są tylko zmiany klawiszy modyfikujących (pasywny monitor `NSEvent`), nigdy wpisywane znaki. Kursor jest czytany tylko, gdy fn jest wciśnięty.
+- Obserwowane są tylko zmiany klawiszy modyfikujących (pasywny monitor `NSEvent`), nigdy wpisywane znaki.
+- `CGEventTap` obejmuje wyłącznie lewy przycisk myszy i jest włączony tylko, gdy fn jest wciśnięty. Dzięki temu przeciąganie nie zaznacza tekstu w aplikacji pod spodem. Zwykłe fn + klik jest przekazywane dalej.
 - Okna na pełnym ekranie, Dock i pasek menu są pomijane.
-- Test end-to-end w CI (blokuje release): wciska fn, rusza kursorem i sprawdza pozycję okna innego procesu. Lokalnie terminal potrzebuje zgody na Dostępność, inaczej ta część jest pomijana.
+- Test end-to-end w CI (blokuje release): wciska fn, przeciąga i sprawdza pozycję okna innego procesu. Lokalnie terminal potrzebuje zgody na Dostępność, inaczej ta część jest pomijana.
 
 ```bash
 swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift && ./movertests
@@ -86,7 +87,7 @@ swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMo
 ### Zero ingerencji (Vorsaint)
 
 - Brak własnego HUD/OSD/toastu. Jedyny UI to popover i okno Ustawień.
-- Brak `CGEventTap`, `IOHIDManager` i jakiejkolwiek obsługi F1/F2/F10-F12 i klawiszy multimedialnych. Skrót globalny to Carbon `RegisterEventHotKey`, który dostaje wyłącznie własną kombinację (domyślnie ⌃⌥⌘B).
+- Brak `CGEventTap` na klawiaturze, `IOHIDManager` i jakiejkolwiek obsługi F1/F2/F10-F12 i klawiszy multimedialnych. Skrót globalny to Carbon `RegisterEventHotKey`, który dostaje wyłącznie własną kombinację (domyślnie ⌃⌥⌘B).
 - Zero CoreAudio i zero głośności.
 - Jasność czytana pasywnie: callback `DisplayServicesRegisterForBrightnessChangeNotifications` plus odczyt kontrolny 1 Hz (2 Hz tylko, gdy callback jest niedostępny). Nigdy nie ma zapisu zwrotnego. Suwak po prostu podąża za systemem.
 

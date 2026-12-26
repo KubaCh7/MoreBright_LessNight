@@ -5,14 +5,15 @@ import os
 
 private let moverLog = Logger(subsystem: "app.morebrightlessnight", category: "windowmover")
 
-/// Hold fn and move the cursor: the window under it follows, no click needed
-/// (BetterTouchTool's "Move windows").
+/// Hold fn and drag with the left button anywhere in a window: the window follows.
 ///
-/// Only modifier changes are observed (passive NSEvent monitors, nothing is swallowed and no
-/// typed keys are seen). While fn is down a timer on a background queue reads the cursor and
-/// moves the window through the Accessibility API, so a slow app can't block our UI.
+/// Modifier changes are observed passively (NSEvent monitors, no typed keys are seen). While
+/// fn is down, an event tap for the left mouse button alone keeps the drag away from the app
+/// underneath, which would otherwise select text or drag files. A plain fn+click is passed
+/// on. Windows are moved through the Accessibility API on a background queue, so a slow app
+/// can't block our UI.
 final class WindowMover: ObservableObject {
-    /// Cursor travel before a window is grabbed, so fn+key shortcuts don't nudge windows.
+    /// Cursor travel before a press counts as a drag instead of a click.
     static let threshold: CGFloat = 4
 
     /// Main thread.
@@ -21,6 +22,12 @@ final class WindowMover: ObservableObject {
 
     private var monitors: [Any] = []
     private var trustTimer: Timer?
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
+    private var fnHeld = false
+    /// The swallowed press, replayed when it turns out to be a click.
+    private var press: CGEvent?
+    private var didDrag = false
 
     private let queue = DispatchQueue(label: "MoreBrightLessNight.windowmover", qos: .userInteractive)
 
@@ -36,12 +43,14 @@ final class WindowMover: ObservableObject {
     private var timer: DispatchSourceTimer?
     private var startCursor = CGPoint.zero
     private var lastCursor = CGPoint.zero
+    private var pressed: WindowInfo?
     private var drag: Drag?
 
     deinit {
         monitors.forEach(NSEvent.removeMonitor)
         trustTimer?.invalidate()
         timer?.cancel()
+        removeTap()
     }
 
     // MARK: Main thread
@@ -76,6 +85,7 @@ final class WindowMover: ObservableObject {
     private func updateTrust(_ trusted: Bool) {
         if trusted != isTrusted { isTrusted = trusted }
         if trusted, monitors.isEmpty {
+            guard installTap() else { return } // retried by the timer
             // Global: other apps in front. Local: our own Settings window in front.
             if let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] event in
                 self?.flagsChanged(event)
@@ -92,29 +102,111 @@ final class WindowMover: ObservableObject {
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        fnHeld = false
+        press = nil
+        removeTap()
         queue.async { [weak self] in self?.end() }
     }
 
     private func flagsChanged(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection([.function, .shift, .control, .option, .command])
         // fn alone. Arrow and F keys also carry .function, hence the key code check.
-        if event.keyCode == UInt16(kVK_Function), flags == .function {
-            queue.async { [weak self] in self?.begin() }
-        } else {
+        fnHeld = event.keyCode == UInt16(kVK_Function) && flags == .function
+        updateTap()
+    }
+
+    // MARK: Event tap (main thread)
+
+    private func installTap() -> Bool {
+        let types: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
+            callback: { _, type, event, userInfo in
+                guard let userInfo else { return Unmanaged.passUnretained(event) }
+                let me = Unmanaged<WindowMover>.fromOpaque(userInfo).takeUnretainedValue()
+                return me.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            moverLog.error("could not create the mouse event tap")
+            return false
+        }
+        CGEvent.tapEnable(tap: tap, enable: false)
+        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        self.tap = tap
+        tapSource = source
+        return true
+    }
+
+    private func removeTap() {
+        if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tap = nil
+        tapSource = nil
+    }
+
+    /// On only while fn is down, or until the button of a running drag is released.
+    private func updateTap() {
+        guard let tap else { return }
+        let wanted = fnHeld || press != nil
+        if CGEvent.tapIsEnabled(tap: tap) != wanted { CGEvent.tapEnable(tap: tap, enable: wanted) }
+    }
+
+    /// Returns true to keep the event from the app underneath.
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        switch type {
+        case .leftMouseDown:
+            let modifiers: CGEventFlags = [.maskSecondaryFn, .maskShift, .maskControl, .maskAlternate, .maskCommand]
+            guard event.flags.intersection(modifiers) == .maskSecondaryFn,
+                  let window = Self.topWindow(at: event.location) else { return false }
+            press = event.copy()
+            didDrag = false
+            let cursor = event.location
+            queue.async { [weak self] in self?.begin(window, at: cursor) }
+            return true
+        case .leftMouseDragged:
+            guard let press else { return false }
+            let start = press.location, now = event.location
+            if hypot(now.x - start.x, now.y - start.y) >= Self.threshold { didDrag = true }
+            return true
+        case .leftMouseUp:
+            guard let press else { return false }
+            self.press = nil
+            let cursor = event.location
+            queue.async { [weak self] in
+                self?.follow(cursor)
+                self?.end()
+            }
+            if !didDrag, let release = event.copy() {
+                // A click, not a drag: hand it to the app. Posted after our tap in the chain.
+                press.post(tap: .cgAnnotatedSessionEventTap)
+                release.post(tap: .cgAnnotatedSessionEventTap)
+            }
+            // Not from inside the tap's own callback.
+            DispatchQueue.main.async { [weak self] in self?.updateTap() }
+            return true
+        default: // tapDisabledByTimeout / tapDisabledByUserInput: the release may be lost
+            press = nil
             queue.async { [weak self] in self?.end() }
+            DispatchQueue.main.async { [weak self] in self?.updateTap() }
+            return false
         }
     }
 
     // MARK: Queue
 
-    private func begin() {
+    private func begin(_ window: WindowInfo, at cursor: CGPoint) {
         end()
-        guard let cursor = CGEvent(source: nil)?.location else { return }
         startCursor = cursor
         lastCursor = cursor
+        pressed = window
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(1))
-        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.setEventHandler { [weak self] in
+            if let cursor = CGEvent(source: nil)?.location { self?.follow(cursor) }
+        }
         self.timer = timer
         timer.resume()
     }
@@ -123,20 +215,15 @@ final class WindowMover: ObservableObject {
         timer?.cancel()
         timer = nil
         drag = nil
+        pressed = nil
     }
 
-    private func tick() {
-        // The release event can get lost (password fields), so ask for the key state too.
-        // A pressed mouse button means the user is dragging something themselves.
-        guard CGEventSource.flagsState(.combinedSessionState).contains(.maskSecondaryFn),
-              !CGEventSource.buttonState(.combinedSessionState, button: .left),
-              let cursor = CGEvent(source: nil)?.location else { return end() }
-        guard cursor != lastCursor else { return }
+    private func follow(_ cursor: CGPoint) {
+        guard let pressed, cursor != lastCursor else { return }
         lastCursor = cursor
-
         if drag == nil {
             guard hypot(cursor.x - startCursor.x, cursor.y - startCursor.y) >= Self.threshold else { return }
-            guard let grabbed = grabWindow(at: startCursor) else { return end() }
+            guard let grabbed = grab(pressed) else { return end() }
             drag = grabbed
         }
         guard let drag else { return }
@@ -145,10 +232,7 @@ final class WindowMover: ObservableObject {
         if !move(drag.target, to: position) { end() }
     }
 
-    private func grabWindow(at point: CGPoint) -> Drag? {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        guard let window = Self.topWindow(at: point, in: list as? [[String: Any]] ?? []) else { return nil }
-
+    private func grab(_ window: WindowInfo) -> Drag? {
         if window.pid == ProcessInfo.processInfo.processIdentifier {
             // Accessibility calls to ourselves would run AppKit on this queue.
             DispatchQueue.main.async { NSApp.window(withWindowNumber: window.number)?.orderFrontRegardless() }
@@ -195,6 +279,11 @@ final class WindowMover: ObservableObject {
         let number: Int
         let pid: pid_t
         let frame: CGRect
+    }
+
+    static func topWindow(at point: CGPoint) -> WindowInfo? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        return topWindow(at: point, in: list as? [[String: Any]] ?? [])
     }
 
     /// Frontmost normal or floating window at `point`. The list is ordered front to back.

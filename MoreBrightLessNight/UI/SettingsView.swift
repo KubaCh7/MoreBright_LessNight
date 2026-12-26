@@ -64,7 +64,7 @@ struct GeneralSettingsView: View {
             } header: {
                 Label("Windows", systemImage: "macwindow")
             } footer: {
-                Text("Hold fn and move the cursor: the window under it follows, no click needed. Needs Accessibility access. After an update macOS may ask for it again: remove the app from the list and add it back. If fn also opens the emoji picker, set System Settings → Keyboard → Press fn key to: Do Nothing.")
+                Text("Hold fn and drag with the left button anywhere in a window to move it. Needs Accessibility access. After an update macOS may ask for it again: remove the app from the list and add it back. If fn also opens the emoji picker, set System Settings → Keyboard → Press fn key to: Do Nothing.")
                     .foregroundStyle(.secondary)
             }
 

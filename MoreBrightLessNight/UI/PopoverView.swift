@@ -119,14 +119,14 @@ struct PopoverHeader: View {
     }
 }
 
-/// Hold fn to move windows, plus a way to grant Accessibility access when it's missing.
+/// fn + left drag to move windows, plus a way to grant Accessibility access when it's missing.
 struct MoveWindowsToggle: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         Toggle(isOn: $model.moveWindowsWithFn) {
             Label {
-                Text("Hold fn to move windows")
+                Text("fn + left drag moves windows")
             } icon: {
                 Image(systemName: "macwindow.on.rectangle").foregroundStyle(.blue)
             }

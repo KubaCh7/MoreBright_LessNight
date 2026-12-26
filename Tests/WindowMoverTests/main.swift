@@ -1,6 +1,6 @@
-// Hold-fn window moving. Run on a Mac (CI):
+// fn + left drag window moving. Run on a Mac (CI):
 //   swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift && ./movertests
-// With Accessibility access it presses fn, moves the cursor and checks a real window of another process.
+// With Accessibility access it presses fn, drags and checks a real window of another process.
 import AppKit
 import Carbon.HIToolbox
 
@@ -14,7 +14,13 @@ if CommandLine.arguments.contains("--window") {
                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     window.title = "Mover target"
     window.orderFrontRegardless()
+    // Report every press this app receives, so the test can tell swallowed from forwarded.
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+        print(event.type == .leftMouseDown ? "D" : "U", terminator: "")
+        return event
+    }
     app.run()
+    _ = monitor
     exit(0)
 }
 
@@ -53,6 +59,13 @@ guard AXIsProcessTrusted() else {
 let helper = Process()
 helper.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
 helper.arguments = ["--window"]
+let output = Pipe()
+helper.standardOutput = output
+var received = ""
+output.fileHandleForReading.readabilityHandler = { handle in
+    let text = String(decoding: handle.availableData, as: UTF8.self)
+    DispatchQueue.main.async { received += text }
+}
 try! helper.run()
 
 func helperFrame() -> CGRect? {
@@ -71,18 +84,25 @@ func fn(_ down: Bool) {
     event.flags = down ? .maskSecondaryFn : []
     event.post(tap: .cghidEventTap)
 }
-func moveCursor(to p: CGPoint) {
-    let event = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!
+func mouse(_ type: CGEventType, _ p: CGPoint) {
+    let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
     event.flags = fnDown ? .maskSecondaryFn : []
+    event.setIntegerValueField(.mouseEventClickState, value: 1)
     event.post(tap: .cghidEventTap)
 }
-func glide(from a: CGPoint, by d: CGVector) {
+func glide(_ type: CGEventType, from a: CGPoint, by d: CGVector) {
     for i in 1...20 {
         let t = CGFloat(i) / 20
-        moveCursor(to: CGPoint(x: a.x + d.dx * t, y: a.y + d.dy * t))
+        mouse(type, CGPoint(x: a.x + d.dx * t, y: a.y + d.dy * t))
         pump(0.02)
     }
-    pump(0.4)
+    pump(0.3)
+}
+func dragLeft(from a: CGPoint, by d: CGVector) {
+    mouse(.mouseMoved, a); pump(0.2)
+    mouse(.leftMouseDown, a); pump(0.05)
+    glide(.leftMouseDragged, from: a, by: d)
+    mouse(.leftMouseUp, CGPoint(x: a.x + d.dx, y: a.y + d.dy)); pump(0.4)
 }
 
 let mover = WindowMover()
@@ -90,30 +110,50 @@ mover.start(prompt: false)
 pump(3)
 if let start = helperFrame() {
     let grab = CGPoint(x: start.midX, y: start.midY)
-    moveCursor(to: grab); pump(0.3)
+    received = ""
+    dragLeft(from: grab, by: CGVector(dx: 60, dy: 40))
+    check(helperFrame() == start, "e2e: left drag without fn leaves the window alone")
+    check(received == "DU", "e2e: and reaches the app as usual (\(received))")
 
-    glide(from: grab, by: CGVector(dx: 60, dy: 40))
-    check(helperFrame() == start, "e2e: without fn the window stays")
+    fn(true); pump(0.3)
+    mouse(.mouseMoved, grab); pump(0.2)
+    glide(.mouseMoved, from: grab, by: CGVector(dx: 60, dy: 40))
+    check(helperFrame() == start, "e2e: fn alone leaves the window alone")
 
-    moveCursor(to: grab); pump(0.3)
-    fn(true); pump(0.2)
-    glide(from: grab, by: CGVector(dx: 120, dy: 80))
+    received = ""
+    dragLeft(from: grab, by: CGVector(dx: 120, dy: 80))
     let moved = helperFrame() ?? .zero
     print("      start \(start) moved \(moved)")
-    check(abs(moved.minX - start.minX - 120) <= 2 && abs(moved.minY - start.minY - 80) <= 2, "e2e: with fn the window follows the cursor")
+    check(abs(moved.minX - start.minX - 120) <= 2 && abs(moved.minY - start.minY - 80) <= 2, "e2e: fn + left drag moves the window with the cursor")
     check(moved.size == start.size, "e2e: size unchanged")
+    check(received.isEmpty, "e2e: the drag doesn't reach the app (\(received))")
     check(NSWorkspace.shared.frontmostApplication?.processIdentifier == helper.processIdentifier, "e2e: moved window comes to the front")
 
-    fn(false); pump(0.3)
-    glide(from: CGPoint(x: grab.x + 120, y: grab.y + 80), by: CGVector(dx: -80, dy: -50))
-    check(helperFrame() == moved, "e2e: after releasing fn the window stays")
+    let center = CGPoint(x: moved.midX, y: moved.midY)
+    received = ""
+    mouse(.mouseMoved, center); pump(0.2)
+    mouse(.leftMouseDown, center); pump(0.1)
+    mouse(.leftMouseUp, center); pump(0.5)
+    check(received == "DU", "e2e: fn + click without moving is passed on (\(received))")
 
-    mover.stop()
-    moveCursor(to: CGPoint(x: moved.midX, y: moved.midY)); pump(0.2)
+    // fn released first: the window keeps following until the button is up.
+    mouse(.leftMouseDown, center); pump(0.05)
+    glide(.leftMouseDragged, from: center, by: CGVector(dx: -30, dy: -20))
+    fn(false); pump(0.1)
+    glide(.leftMouseDragged, from: CGPoint(x: center.x - 30, y: center.y - 20), by: CGVector(dx: -30, dy: -20))
+    mouse(.leftMouseUp, CGPoint(x: center.x - 60, y: center.y - 40)); pump(0.4)
+    let last = helperFrame() ?? .zero
+    check(abs(last.minX - moved.minX + 60) <= 2 && abs(last.minY - moved.minY + 40) <= 2, "e2e: releasing fn mid-drag doesn't drop the window")
+
+    received = ""
+    dragLeft(from: CGPoint(x: last.midX, y: last.midY), by: CGVector(dx: 40, dy: 40))
+    check(helperFrame() == last && received == "DU", "e2e: after releasing fn the mouse is back to normal (\(received))")
+
+    mover.stop(); pump(0.2)
     fn(true); pump(0.2)
-    glide(from: CGPoint(x: moved.midX, y: moved.midY), by: CGVector(dx: 50, dy: 50))
+    dragLeft(from: CGPoint(x: last.midX, y: last.midY), by: CGVector(dx: 50, dy: 50))
     fn(false)
-    check(helperFrame() == moved, "e2e: switched off means off")
+    check(helperFrame() == last, "e2e: switched off means off")
 } else {
     check(false, "e2e: helper window didn't appear")
 }

@@ -44,7 +44,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Hold fn and move the cursor to move the window under it.
+    /// fn + left drag anywhere in a window moves it.
     @Published var moveWindowsWithFn: Bool {
         didSet {
             defaults.set(moveWindowsWithFn, forKey: Keys.moveWindows)
