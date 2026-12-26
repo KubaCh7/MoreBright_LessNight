@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
         static let nightStart = "scheduleNightStartMinutes"
         static let lastPeriod = "scheduleLastPeriod"
         static let appRules = "appRules"
+        static let moveWindows = "moveWindowsWithFn"
     }
 
     @Published private(set) var screens: [ScreenController] = []
@@ -40,6 +41,14 @@ final class AppModel: ObservableObject {
             defaults.set(pauseForVideo, forKey: Keys.pauseForVideo)
             if pauseForVideo { video.start() } else { video.stop() }
             reevaluate()
+        }
+    }
+
+    /// Hold fn and move the cursor to move the window under it.
+    @Published var moveWindowsWithFn: Bool {
+        didSet {
+            defaults.set(moveWindowsWithFn, forKey: Keys.moveWindows)
+            if moveWindowsWithFn { windowMover.start(prompt: true) } else { windowMover.stop() }
         }
     }
 
@@ -108,6 +117,7 @@ final class AppModel: ObservableObject {
     let location = LocationProvider()
     let video = VideoPlaybackMonitor()
     let updates = UpdateManager()
+    let windowMover = WindowMover()
     var thermalState: ProcessInfo.ThermalState { power.thermalState }
 
     private let defaults = UserDefaults.standard
@@ -120,6 +130,7 @@ final class AppModel: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         pauseForVideo = defaults.object(forKey: Keys.pauseForVideo) as? Bool ?? true
+        moveWindowsWithFn = defaults.bool(forKey: Keys.moveWindows)
         technique = defaults.string(forKey: Keys.technique).flatMap(BoostTechnique.init(rawValue:)) ?? .gammaTable
         if let saved = defaults.string(forKey: Keys.boostLevel).flatMap(BoostLevel.init(rawValue:)) {
             boostLevel = saved
@@ -158,6 +169,11 @@ final class AppModel: ObservableObject {
         updates.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        windowMover.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        if moveWindowsWithFn { windowMover.start(prompt: false) }
 
         NotificationCenter.default
             .publisher(for: NSApplication.didChangeScreenParametersNotification)

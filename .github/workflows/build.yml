@@ -21,6 +21,10 @@ jobs:
         run: |
           swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/System/HeadroomFollower.swift Tests/ColorTests/main.swift
           ./colortests
+      - name: Window mover tests
+        run: |
+          swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift
+          ./movertests
       - name: Build (Release, arm64)
         run: |
           set -o pipefail

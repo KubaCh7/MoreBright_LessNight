@@ -28,6 +28,9 @@ struct PopoverView: View {
                 }
                 .toggleStyle(.switch)
 
+                MoveWindowsToggle()
+                    .toggleStyle(.switch)
+
                 NextScheduleRow()
             }
 
@@ -113,6 +116,27 @@ struct PopoverHeader: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth, value: symbol)
+    }
+}
+
+/// Hold fn to move windows, plus a way to grant Accessibility access when it's missing.
+struct MoveWindowsToggle: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Toggle(isOn: $model.moveWindowsWithFn) {
+            Label {
+                Text("Hold fn to move windows")
+            } icon: {
+                Image(systemName: "macwindow.on.rectangle").foregroundStyle(.blue)
+            }
+        }
+        if model.moveWindowsWithFn, !model.windowMover.isTrusted {
+            Button { WindowMover.openAccessibilitySettings() } label: {
+                Label("Allow Accessibility access…", systemImage: "exclamationmark.triangle.fill")
+            }
+            .font(.caption)
+        }
     }
 }
 

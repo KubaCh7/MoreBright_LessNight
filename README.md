@@ -70,6 +70,15 @@ swiftc -O -o colortests MoreBrightLessNight/Color/*.swift MoreBrightLessNight/Sy
   - Działa jak Night Shift: ręczna zmiana obowiązuje do następnego przełączenia.
 - **Reguły aplikacji** (Ustawienia → Aplikacje): gdy wybrana aplikacja jest na pierwszym planie, jej tryb zastępuje wybraną jasność (np. Lightroom → Standard).
 
+### Przesuwanie okien z fn
+
+Popover albo Ustawienia → Ogólne → **Przytrzymaj fn, żeby przesuwać okna** (domyślnie wyłączone). Trzymasz fn, ruszasz kursorem, a okno pod nim jedzie razem z nim i wychodzi na wierzch, bez klikania (jak „Move windows” w BetterTouchTool).
+
+- Wymaga zgody na Dostępność. Aplikacja jest podpisana ad-hoc, więc po aktualizacji macOS może chcieć zgody ponownie (usuń ją z listy i dodaj jeszcze raz).
+- Obserwowane są tylko zmiany klawiszy modyfikujących (pasywny monitor `NSEvent`), nigdy wpisywane znaki. Kursor jest czytany tylko, gdy fn jest wciśnięty.
+- Okna na pełnym ekranie, Dock i pasek menu są pomijane.
+- Test: `Tests/WindowMoverTests/main.swift`.
+
 ### Zero ingerencji (Vorsaint)
 
 - Brak własnego HUD/OSD/toastu. Jedyny UI to popover i okno Ustawień.

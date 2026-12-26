@@ -1876,6 +1876,46 @@
           }
         }
       }
+    },
+    "Hold fn to move windows": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przytrzymaj fn, żeby przesuwać okna"
+          }
+        }
+      }
+    },
+    "Allow Accessibility access…": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zezwól na Dostępność…"
+          }
+        }
+      }
+    },
+    "Windows": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okna"
+          }
+        }
+      }
+    },
+    "Hold fn and move the cursor: the window under it follows, no click needed. Needs Accessibility access. After an update macOS may ask for it again: remove the app from the list and add it back. If fn also opens the emoji picker, set System Settings → Keyboard → Press fn key to: Do Nothing.": {
+      "localizations": {
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trzymaj fn i ruszaj kursorem: okno pod nim jedzie razem z nim, bez klikania. Wymaga dostępu do Dostępności. Po aktualizacji macOS może chcieć go ponownie: usuń aplikację z listy i dodaj jeszcze raz. Jeśli fn otwiera też emoji, ustaw Ustawienia systemowe → Klawiatura → Naciśnięcie klawisza fn: Nic nie rób."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
