@@ -136,6 +136,37 @@ if let start = helperFrame() {
     mouse(.leftMouseUp, center); pump(0.5)
     check(received == "DU", "e2e: fn + click without moving is passed on (\(received))")
 
+    // Smoothness: the window has to follow during the drag, not jump on release.
+    do {
+        mouse(.leftMouseDown, center); pump(0.1)
+        let steps = 240 // 2 s at 120 events per second
+        var positions = Set<Int>(), worstLag: CGFloat = 0, longestStill = 0, still = 0, previous = -1
+        let began = Date()
+        for i in 1...steps {
+            let x = center.x + CGFloat(i)
+            mouse(.leftMouseDragged, CGPoint(x: x, y: center.y))
+            pump(0.001)
+            let next = began.addingTimeInterval(Double(i) / 120).timeIntervalSinceNow
+            if next > 0 { pump(next) }
+            let now = helperFrame()?.minX ?? 0
+            positions.insert(Int(now))
+            worstLag = max(worstLag, abs(now - (moved.minX + CGFloat(i))))
+            still = Int(now) == previous ? still + 1 : 0
+            longestStill = max(longestStill, still)
+            previous = Int(now)
+        }
+        let seconds = Date().timeIntervalSince(began)
+        let system = CGEvent(source: nil)?.location ?? .zero
+        print("      smooth: \(positions.count) positions in \(String(format: "%.2f", seconds)) s, worst lag \(worstLag) px, longest stop \(longestStill) steps")
+        print("      cursor reported by the system mid-drag: \(system.x), real \(center.x + CGFloat(steps))")
+        check(Double(positions.count) / seconds >= 60, "e2e: the window moves continuously during the drag")
+        check(longestStill <= 12, "e2e: no visible stops")
+        // Back to where it was.
+        glide(.leftMouseDragged, from: CGPoint(x: center.x + CGFloat(steps), y: center.y), by: CGVector(dx: -CGFloat(steps), dy: 0))
+        check(helperFrame() == moved, "e2e: in place before the button is released")
+        mouse(.leftMouseUp, center); pump(0.4)
+    }
+
     // fn released first: the window keeps following until the button is up.
     mouse(.leftMouseDown, center); pump(0.05)
     glide(.leftMouseDragged, from: center, by: CGVector(dx: -30, dy: -20))

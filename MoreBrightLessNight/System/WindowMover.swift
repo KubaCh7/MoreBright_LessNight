@@ -33,23 +33,28 @@ final class WindowMover: ObservableObject {
 
     // queue-confined
     private enum Target {
-        case accessibility(AXUIElement)
+        case accessibility(app: AXUIElement, window: AXUIElement)
         case own(windowNumber: Int)
     }
     private struct Drag {
         let target: Target
         let origin: CGPoint
+        /// The app whose AXEnhancedUserInterface we switched off for the drag.
+        var enhancedApp: AXUIElement?
+        var isMoving = false
     }
-    private var timer: DispatchSourceTimer?
     private var startCursor = CGPoint.zero
     private var lastCursor = CGPoint.zero
-    private var pressed: WindowInfo?
     private var drag: Drag?
+
+    /// Newest cursor position the queue hasn't used yet. Moves are sent as fast as the app
+    /// takes them and older positions are skipped, so the window never trails behind.
+    private let lock = NSLock()
+    private var latestCursor: CGPoint?
 
     deinit {
         monitors.forEach(NSEvent.removeMonitor)
         trustTimer?.invalidate()
-        timer?.cancel()
         removeTap()
     }
 
@@ -170,6 +175,9 @@ final class WindowMover: ObservableObject {
             guard let press else { return false }
             let start = press.location, now = event.location
             if hypot(now.x - start.x, now.y - start.y) >= Self.threshold { didDrag = true }
+            // Position from the event itself: while the drag is kept from the session, macOS
+            // doesn't reliably update the cursor position it reports elsewhere.
+            enqueue(now)
             return true
         case .leftMouseUp:
             guard let press else { return false }
@@ -197,48 +205,56 @@ final class WindowMover: ObservableObject {
 
     // MARK: Queue
 
+    /// Any thread.
+    private func enqueue(_ cursor: CGPoint) {
+        lock.lock()
+        let isScheduled = latestCursor != nil
+        latestCursor = cursor
+        lock.unlock()
+        guard !isScheduled else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let cursor = self.latestCursor
+            self.latestCursor = nil
+            self.lock.unlock()
+            if let cursor { self.follow(cursor) }
+        }
+    }
+
+    /// Looks the window up on press, so the first movement isn't delayed.
     private func begin(_ window: WindowInfo, at cursor: CGPoint) {
         end()
         startCursor = cursor
         lastCursor = cursor
-        pressed = window
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(1))
-        timer.setEventHandler { [weak self] in
-            if let cursor = CGEvent(source: nil)?.location { self?.follow(cursor) }
-        }
-        self.timer = timer
-        timer.resume()
+        drag = grab(window)
     }
 
     private func end() {
-        timer?.cancel()
-        timer = nil
+        if let app = drag?.enhancedApp {
+            AXUIElementSetAttributeValue(app, Self.enhancedUI as CFString, kCFBooleanTrue)
+        }
         drag = nil
-        pressed = nil
     }
 
     private func follow(_ cursor: CGPoint) {
-        guard let pressed, cursor != lastCursor else { return }
+        guard let current = drag, cursor != lastCursor else { return }
         lastCursor = cursor
-        if drag == nil {
+        if !current.isMoving {
             guard hypot(cursor.x - startCursor.x, cursor.y - startCursor.y) >= Self.threshold else { return }
-            guard let grabbed = grab(pressed) else { return end() }
-            drag = grabbed
+            drag?.isMoving = true
+            bringToFront(current.target)
         }
-        guard let drag else { return }
-        let position = CGPoint(x: drag.origin.x + cursor.x - startCursor.x,
-                               y: drag.origin.y + cursor.y - startCursor.y)
-        if !move(drag.target, to: position) { end() }
+        let position = CGPoint(x: current.origin.x + cursor.x - startCursor.x,
+                               y: current.origin.y + cursor.y - startCursor.y)
+        if !move(current.target, to: position) { end() }
     }
 
     private func grab(_ window: WindowInfo) -> Drag? {
+        // Accessibility calls to ourselves would run AppKit on this queue.
         if window.pid == ProcessInfo.processInfo.processIdentifier {
-            // Accessibility calls to ourselves would run AppKit on this queue.
-            DispatchQueue.main.async { NSApp.window(withWindowNumber: window.number)?.orderFrontRegardless() }
             return Drag(target: .own(windowNumber: window.number), origin: window.frame.origin)
         }
-
         let app = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         guard let windows = Self.attribute(app, kAXWindowsAttribute) as? [AXUIElement],
@@ -249,9 +265,21 @@ final class WindowMover: ObservableObject {
         }
         AXUIElementSetMessagingTimeout(element, 0.5)
         if Self.attribute(element, "AXFullScreen") as? Bool == true { return nil }
-        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
-        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-        return Drag(target: .accessibility(element), origin: window.frame.origin)
+        // With this on (Chrome, Electron), AppKit animates every single move and the window lags.
+        let enhanced = Self.attribute(app, Self.enhancedUI) as? Bool == true
+        if enhanced { AXUIElementSetAttributeValue(app, Self.enhancedUI as CFString, kCFBooleanFalse) }
+        return Drag(target: .accessibility(app: app, window: element), origin: window.frame.origin,
+                    enhancedApp: enhanced ? app : nil)
+    }
+
+    private func bringToFront(_ target: Target) {
+        switch target {
+        case .own(let number):
+            DispatchQueue.main.async { NSApp.window(withWindowNumber: number)?.orderFrontRegardless() }
+        case .accessibility(let app, let window):
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
     }
 
     private func move(_ target: Target, to position: CGPoint) -> Bool {
@@ -264,7 +292,7 @@ final class WindowMover: ObservableObject {
                 window.setFrameTopLeftPoint(NSPoint(x: position.x, y: primary.frame.maxY - position.y))
             }
             return true
-        case .accessibility(let element):
+        case .accessibility(_, let element):
             var position = position
             guard let value = AXValueCreate(.cgPoint, &position) else { return false }
             let result = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
@@ -274,6 +302,8 @@ final class WindowMover: ObservableObject {
     }
 
     // MARK: Helpers
+
+    private static let enhancedUI = "AXEnhancedUserInterface"
 
     struct WindowInfo: Equatable {
         let number: Int
