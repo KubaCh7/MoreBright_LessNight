@@ -77,7 +77,11 @@ Popover albo Ustawienia → Ogólne → **Przytrzymaj fn, żeby przesuwać okna*
 - Wymaga zgody na Dostępność. Aplikacja jest podpisana ad-hoc, więc po aktualizacji macOS może chcieć zgody ponownie (usuń ją z listy i dodaj jeszcze raz).
 - Obserwowane są tylko zmiany klawiszy modyfikujących (pasywny monitor `NSEvent`), nigdy wpisywane znaki. Kursor jest czytany tylko, gdy fn jest wciśnięty.
 - Okna na pełnym ekranie, Dock i pasek menu są pomijane.
-- Test: `Tests/WindowMoverTests/main.swift`.
+- Test end-to-end w CI (blokuje release): wciska fn, rusza kursorem i sprawdza pozycję okna innego procesu. Lokalnie terminal potrzebuje zgody na Dostępność, inaczej ta część jest pomijana.
+
+```bash
+swiftc -o movertests MoreBrightLessNight/System/WindowMover.swift Tests/WindowMoverTests/main.swift && ./movertests
+```
 
 ### Zero ingerencji (Vorsaint)
 
