@@ -105,6 +105,50 @@ func dragLeft(from a: CGPoint, by d: CGVector) {
     mouse(.leftMouseUp, CGPoint(x: a.x + d.dx, y: a.y + d.dy)); pump(0.4)
 }
 
+/// Runs `work` off the main thread while watching the window's position every 2 ms.
+struct Motion {
+    var positions = 0, seconds = 0.0, longestStop = 0.0
+    var perSecond: Double { Double(positions) / max(seconds, 0.001) }
+    var text: String { String(format: "%d positions in %.2f s = %.0f per second, longest stop %.0f ms", positions, seconds, perSecond, longestStop * 1000) }
+}
+func sample(_ work: @escaping () -> Void) -> Motion {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let id = windows.first { ($0[kCGWindowOwnerPID as String] as? Int32) == helper.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowNumber as String] as? Int ?? 0
+    var motion = Motion()
+    var workDone = false, samplerDone = false // main thread
+    let running = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+        let began = Date()
+        var result = Motion(), last: CGFloat?, lastChange = began
+        while running.wait(timeout: .now()) == .timedOut {
+            var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: id)]
+            let array = CFArrayCreate(nil, &ids, 1, nil)
+            if let info = (CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]])?.first,
+               let b = info[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b as CFDictionary),
+               r.minX != last {
+                let now = Date()
+                if last != nil {
+                    result.positions += 1
+                    // The first change also contains the start-up time.
+                    if result.positions > 1 { result.longestStop = max(result.longestStop, now.timeIntervalSince(lastChange)) }
+                }
+                last = r.minX
+                lastChange = now
+            }
+            usleep(2000)
+        }
+        result.seconds = Date().timeIntervalSince(began)
+        DispatchQueue.main.async { motion = result; samplerDone = true }
+    }
+    Thread.detachNewThread {
+        work()
+        running.signal()
+        DispatchQueue.main.async { workDone = true }
+    }
+    while !(workDone && samplerDone) { pump(0.02) }
+    return motion
+}
+
 let mover = WindowMover()
 mover.start(prompt: false)
 pump(3)
@@ -137,35 +181,57 @@ if let start = helperFrame() {
     check(received == "DU", "e2e: fn + click without moving is passed on (\(received))")
 
     // Smoothness: the window has to follow during the drag, not jump on release.
-    do {
-        mouse(.leftMouseDown, center); pump(0.1)
-        let steps = 240 // 2 s at 120 events per second
-        var positions = Set<Int>(), worstLag: CGFloat = 0, longestStill = 0, still = 0, previous = -1
-        let began = Date()
-        for i in 1...steps {
-            let x = center.x + CGFloat(i)
-            mouse(.leftMouseDragged, CGPoint(x: x, y: center.y))
-            pump(0.001)
-            let next = began.addingTimeInterval(Double(i) / 120).timeIntervalSinceNow
-            if next > 0 { pump(next) }
-            let now = helperFrame()?.minX ?? 0
-            positions.insert(Int(now))
-            worstLag = max(worstLag, abs(now - (moved.minX + CGFloat(i))))
-            still = Int(now) == previous ? still + 1 : 0
-            longestStill = max(longestStill, still)
-            previous = Int(now)
-        }
-        let seconds = Date().timeIntervalSince(began)
-        let system = CGEvent(source: nil)?.location ?? .zero
-        print("      smooth: \(positions.count) positions in \(String(format: "%.2f", seconds)) s, worst lag \(worstLag) px, longest stop \(longestStill) steps")
-        print("      cursor reported by the system mid-drag: \(system.x), real \(center.x + CGFloat(steps))")
-        check(Double(positions.count) / seconds >= 60, "e2e: the window moves continuously during the drag")
-        check(longestStill <= 12, "e2e: no visible stops")
-        // Back to where it was.
-        glide(.leftMouseDragged, from: CGPoint(x: center.x + CGFloat(steps), y: center.y), by: CGVector(dx: -CGFloat(steps), dy: 0))
-        check(helperFrame() == moved, "e2e: in place before the button is released")
-        mouse(.leftMouseUp, center); pump(0.4)
+    let helperApp = AXUIElementCreateApplication(helper.processIdentifier)
+    let enhancedUI = "AXEnhancedUserInterface" as CFString
+    func enhanced() -> Bool {
+        var value: CFTypeRef?
+        AXUIElementCopyAttributeValue(helperApp, enhancedUI, &value)
+        return value as? Bool == true
     }
+
+    /// Control: what plain position changes look like in an app with enhanced UI on.
+    AXUIElementSetAttributeValue(helperApp, enhancedUI, kCFBooleanTrue); pump(0.3)
+    print("      enhanced UI on: \(enhanced())")
+    var list: CFTypeRef?
+    AXUIElementCopyAttributeValue(helperApp, kAXWindowsAttribute as CFString, &list)
+    if let element = (list as? [AXUIElement])?.first {
+        let result = sample {
+            for i in 1...240 {
+                var p = CGPoint(x: moved.minX + CGFloat(i), y: moved.minY)
+                AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+                usleep(8333)
+            }
+        }
+        print("      smooth control (enhanced UI, not switched off): \(result.text)")
+        var p = moved.origin
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+        pump(1)
+    }
+
+    for isEnhanced in [false, true] {
+        let name = isEnhanced ? "enhanced UI app" : "normal app"
+        AXUIElementSetAttributeValue(helperApp, enhancedUI, isEnhanced ? kCFBooleanTrue : kCFBooleanFalse); pump(0.3)
+        mouse(.mouseMoved, center); pump(0.2)
+        mouse(.leftMouseDown, center); pump(0.2)
+        let result = sample {
+            let began = Date()
+            for i in 1...240 { // 2 s at 120 events per second
+                mouse(.leftMouseDragged, CGPoint(x: center.x + CGFloat(i), y: center.y))
+                let wait = began.addingTimeInterval(Double(i) / 120).timeIntervalSinceNow
+                if wait > 0 { usleep(UInt32(wait * 1_000_000)) }
+            }
+        }
+        pump(0.2)
+        print("      smooth \(name): \(result.text)")
+        check(result.perSecond >= 60, "e2e: \(name) moves continuously during the drag")
+        check(result.longestStop < 0.1, "e2e: \(name) has no visible stops")
+        check(abs((helperFrame()?.minX ?? 0) - moved.minX - 240) <= 1, "e2e: \(name) is in place before the button is released")
+        glide(.leftMouseDragged, from: CGPoint(x: center.x + 240, y: center.y), by: CGVector(dx: -240, dy: 0))
+        mouse(.leftMouseUp, center); pump(0.4)
+        check(helperFrame() == moved, "e2e: \(name) is back")
+        check(enhanced() == isEnhanced, "e2e: \(name) keeps its enhanced UI setting")
+    }
+    AXUIElementSetAttributeValue(helperApp, enhancedUI, kCFBooleanFalse); pump(0.2)
 
     // fn released first: the window keeps following until the button is up.
     mouse(.leftMouseDown, center); pump(0.05)
